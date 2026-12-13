@@ -199,3 +199,5 @@ KatalogWSBPJSKesehatanTrustMark.html
 referensi/
 /data/
 *.sqlite3
+
+/worklists/

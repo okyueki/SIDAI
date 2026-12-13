@@ -21,6 +21,7 @@ from mobilejkn.satusehat.client import SatuSehatClient
 from mobilejkn.satusehat.orthanc_client import OrthancClient
 from mobilejkn.satusehat.repository import SatuSehatRepository
 from mobilejkn.services.aplicares_sync import AplicaresSyncEngine, AplicaresSyncSummary
+from mobilejkn.services.mwl_sync import MwlSyncEngine, MwlSyncSummary
 from mobilejkn.services.satusehat_sync import SatuSehatSyncEngine, SatuSehatSyncSummary
 from mobilejkn.services.scheduler import (
     parse_reset_time,
@@ -72,12 +73,14 @@ class SyncRunner:
 
         self._is_syncing = False
         self._is_aplicares_syncing = False
+        self._is_mwl_syncing = False
         self._is_satusehat_syncing = False
         self._paused = False
         self._stop_requested = False
         self._manual_requested = False
         self._last_scheduled_tick: datetime | None = None
         self._last_aplicares_tick: datetime | None = None
+        self._last_mwl_tick: datetime | None = None
         self._last_ss_fast_tick: datetime | None = None
         self._last_ss_batch_tick: datetime | None = None
         self._ss_manual_request: tuple[bool, date | None, date | None] | None = None
@@ -93,6 +96,8 @@ class SyncRunner:
         self._last_cycle_at: datetime | None = None
         self._last_aplicares_summary: AplicaresSyncSummary | None = None
         self._last_aplicares_at: datetime | None = None
+        self._last_mwl_summary: MwlSyncSummary | None = None
+        self._last_mwl_at: datetime | None = None
         self._last_satusehat_summary: SatuSehatSyncSummary | None = None
         self._last_satusehat_at: datetime | None = None
         self._sync_notes: dict[str, str] = {}
@@ -117,6 +122,7 @@ class SyncRunner:
             update_local_table=config.aplicares.update_local_table,
             availability_mode=config.aplicares.availability_mode,
         )
+        self._mwl_engine: MwlSyncEngine | None = MwlSyncEngine(self._db, config.mwl)
         # Isolated DB manager + HTTP client so Satu Sehat never blocks MJKN ticks or locks.
         self._ss_db: DatabaseManager | None = DatabaseManager(config.database)
         self._ss_repo: SatuSehatRepository | None = SatuSehatRepository(self._ss_db)
@@ -174,7 +180,7 @@ class SyncRunner:
             else:
                 self._logs.append(entry)
 
-            if keys and cat != "satusehat":
+            if keys and cat not in {"satusehat", "mwl", "aplicares", "orthanc"}:
                 if lvl == "success":
                     for key in keys:
                         self._sync_notes.pop(key, None)
@@ -318,6 +324,104 @@ class SyncRunner:
             with self._lock:
                 self._is_aplicares_syncing = False
                 self._bump_state_locked()
+
+    def run_mwl_cycle(self, *, force: bool = False) -> MwlSyncSummary | None:
+        """Execute one Modality Worklist (.wl) generation cycle if not already running."""
+        with self._lock:
+            if self._is_mwl_syncing:
+                return None
+            self._is_mwl_syncing = True
+            engine = self._mwl_engine
+        try:
+            if engine is None:
+                raise RuntimeError("MWL engine belum siap")
+            summary = engine.run_cycle(force=force, on_event=self.record_sync_event)
+            with self._lock:
+                self._last_mwl_summary = summary
+                self._last_mwl_at = self._now_provider()
+                self._bump_state_locked()
+            return summary
+        except Exception as exc:
+            self.record_sync_event(
+                SyncEvent(
+                    level="error",
+                    message=f"Gagal menjalankan siklus MWL: {exc}",
+                    timestamp=self._now_provider(),
+                    category="mwl",
+                )
+            )
+            return None
+        finally:
+            with self._lock:
+                self._is_mwl_syncing = False
+
+    def inspect_mwl_status(self) -> MwlSyncSummary:
+        """Inspect current radiology orders vs .wl files without writing to disk."""
+        with self._lock:
+            engine = self._mwl_engine
+        if engine is None:
+            raise RuntimeError("MWL engine belum siap")
+        return engine.inspect_status()
+
+    def inspect_orthanc_crosscheck(
+        self,
+        tanggal1: date | None = None,
+        tanggal2: date | None = None,
+    ) -> dict[str, Any]:
+        """Compare Khanza radiology orders vs Orthanc studies for crosscheck UI."""
+        with self._lock:
+            engine = self._ss_engine
+            t1 = tanggal1 or self._tanggal1
+            t2 = tanggal2 or self._tanggal2
+        if engine is None:
+            raise RuntimeError("Orthanc / Satu Sehat engine belum siap")
+        return engine.inspect_orthanc_crosscheck(t1, t2)
+
+    def run_orthanc_crosscheck_sync(
+        self,
+        tanggal1: date | None = None,
+        tanggal2: date | None = None,
+        *,
+        auto_update_acsn: bool = False,
+    ) -> dict[str, Any]:
+        """Run safe 1-to-1 ACSN updates (if requested) and forward studies to DICOM Router."""
+        with self._lock:
+            engine = self._ss_engine
+            t1 = tanggal1 or self._tanggal1
+            t2 = tanggal2 or self._tanggal2
+        if engine is None:
+            raise RuntimeError("Orthanc / Satu Sehat engine belum siap")
+        return engine.run_orthanc_crosscheck_sync(
+            t1,
+            t2,
+            auto_update_acsn=auto_update_acsn,
+            on_event=self.record_sync_event,
+        )
+
+    def run_orthanc_study_action(
+        self,
+        *,
+        study_id: str,
+        target_acsn: str,
+        study_uid: str = "",
+        no_rawat: str = "",
+        update_acsn: bool = True,
+        send_dicom: bool = True,
+    ) -> dict[str, Any]:
+        """Perform a single-study manual Update ACSN and/or DICOM Router forward."""
+        with self._lock:
+            engine = self._ss_engine
+        if engine is None:
+            raise RuntimeError("Orthanc / Satu Sehat engine belum siap")
+        return engine.run_orthanc_study_action(
+            study_id=study_id,
+            target_acsn=target_acsn,
+            study_uid=study_uid,
+            no_rawat=no_rawat,
+            update_acsn=update_acsn,
+            send_dicom=send_dicom,
+            on_event=self.record_sync_event,
+        )
 
     def run_satusehat_cycle(
         self,
@@ -563,6 +667,7 @@ class SyncRunner:
             self._repo = None
             self._engine = None
             self._aplicares_engine = None
+            self._mwl_engine = None
             self._ss_db = None
             self._ss_repo = None
             self._ss_client = None
@@ -596,8 +701,10 @@ class SyncRunner:
                 "paused": self._paused,
                 "is_syncing": self._is_syncing,
                 "is_aplicares_syncing": self._is_aplicares_syncing,
+                "is_mwl_syncing": self._is_mwl_syncing,
                 "is_satusehat_syncing": self._is_satusehat_syncing,
                 "aplicares_enabled": self._config.aplicares.enabled,
+                "mwl_enabled": self._config.mwl.enabled,
                 "satusehat_enabled": self._config.satusehat.enabled,
                 "satusehat_active": (
                     self._config.satusehat.enabled and self._has_satusehat_credentials()
@@ -678,6 +785,7 @@ class SyncRunner:
                     paused = self._paused
                     sync_cfg = self._config.sync
                     aplicares_cfg = self._config.aplicares
+                    mwl_cfg = self._config.mwl
 
                 now = self._now_provider()
                 next_sec = seconds_until_next_sync(now, sync_cfg)
@@ -723,6 +831,18 @@ class SyncRunner:
                         if self._last_aplicares_tick != ap_tick:
                             self._last_aplicares_tick = ap_tick
                             self.run_aplicares_cycle()
+
+                if mwl_cfg.enabled and not paused:
+                    mwl_sync_cfg = SyncConfig(
+                        interval_minutes=mwl_cfg.interval_minutes,
+                        trigger_second=sync_cfg.trigger_second,
+                        daily_reset_time=sync_cfg.daily_reset_time,
+                    )
+                    if should_trigger_sync(now, mwl_sync_cfg):
+                        mwl_tick = now.replace(microsecond=0)
+                        if self._last_mwl_tick != mwl_tick:
+                            self._last_mwl_tick = mwl_tick
+                            self.run_mwl_cycle()
 
                 if self._wait_next_tick(self._wake_event, now):
                     break

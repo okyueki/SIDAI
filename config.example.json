@@ -55,7 +55,16 @@
     "password": "",
     "modality": "DICOMROUTER",
     "timeout_seconds": 15,
-    "verify_ssl": false
+    "verify_ssl": false,
+    "auto_update_accession": false
+  },
+  "mwl": {
+    "enabled": false,
+    "worklist_dir": "/app/worklists",
+    "modality_aet_path": "/app/data/modality_aet.json",
+    "default_aet": "ORTHANC",
+    "interval_minutes": 2,
+    "lookback_days": 1
   },
   "sync": {
     "interval_minutes": 5,

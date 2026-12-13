@@ -92,6 +92,21 @@ class SatuSehatSyncRequest(BaseModel):
     background: bool = False
 
 
+class OrthancAutoSyncRequest(BaseModel):
+    tanggal1: date | None = None
+    tanggal2: date | None = None
+    auto_update_acsn: bool = False
+
+
+class OrthancStudyActionRequest(BaseModel):
+    study_id: str = Field(min_length=1)
+    target_acsn: str = ""
+    study_uid: str = ""
+    no_rawat: str = ""
+    update_acsn: bool = True
+    send_dicom: bool = True
+
+
 def get_runner(request: Request) -> SyncRunner:
     """FastAPI dependency returning the active ``SyncRunner``."""
     return request.app.state.runner
@@ -830,6 +845,112 @@ def delete_aplicares_room(
         )
     )
     return {"ok": ok, "code": resp.code, "message": resp.message}
+
+
+@router.get("/api/mwl/status")
+def get_mwl_status(runner: RunnerDep) -> dict[str, Any]:
+    cfg = runner.config.mwl
+    try:
+        summary = runner.inspect_mwl_status()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Gagal memuat status MWL: {exc}") from exc
+    return {
+        "enabled": cfg.enabled,
+        "worklist_dir": cfg.worklist_dir,
+        "default_aet": cfg.default_aet,
+        "interval_minutes": cfg.interval_minutes,
+        "lookback_days": cfg.lookback_days,
+        "total": summary.processed,
+        "ready": summary.succeeded,
+        "pending": summary.skipped,
+        "failed": summary.failed,
+        "items": summary.items,
+    }
+
+
+@router.post("/api/mwl/sync")
+def trigger_mwl_sync(runner: RunnerDep) -> dict[str, Any]:
+    summary = runner.run_mwl_cycle(force=True)
+    if summary is None:
+        return {
+            "ok": False,
+            "skipped": True,
+            "message": "Sinkronisasi MWL masih berjalan.",
+            "processed": 0,
+            "succeeded": 0,
+            "skipped_rows": 0,
+            "failed": 0,
+            "items": [],
+        }
+    return {
+        "ok": summary.failed == 0,
+        "skipped": False,
+        "message": f"MWL selesai: {summary.succeeded} dibuat, {summary.skipped} dilewati, {summary.failed} gagal.",
+        "processed": summary.processed,
+        "succeeded": summary.succeeded,
+        "skipped_rows": summary.skipped,
+        "failed": summary.failed,
+        "items": summary.items,
+    }
+
+
+def _orthanc_meta(runner: RunnerDep, t1: date | None, t2: date | None) -> tuple[date, date, dict[str, Any]]:
+    cfg = runner.config.orthanc
+    d1 = t1 or date.today()
+    d2 = t2 or d1
+    if d2 < d1:
+        d1, d2 = d2, d1
+    return d1, d2, {"url": cfg.url, "port": cfg.port, "tanggal1": d1.isoformat(), "tanggal2": d2.isoformat()}
+
+
+@router.get("/api/orthanc/crosscheck")
+def get_orthanc_crosscheck(
+    runner: RunnerDep,
+    tanggal1: Annotated[date | None, Query()] = None,
+    tanggal2: Annotated[date | None, Query()] = None,
+) -> dict[str, Any]:
+    t1, t2, meta = _orthanc_meta(runner, tanggal1, tanggal2)
+    try:
+        return {**meta, **runner.inspect_orthanc_crosscheck(t1, t2)}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Gagal kroscek Orthanc: {exc}") from exc
+
+
+@router.post("/api/orthanc/auto-sync")
+def trigger_orthanc_auto_sync(
+    body: OrthancAutoSyncRequest,
+    runner: RunnerDep,
+) -> dict[str, Any]:
+    t1, t2, meta = _orthanc_meta(runner, body.tanggal1, body.tanggal2)
+    try:
+        return {
+            **meta,
+            **runner.run_orthanc_crosscheck_sync(
+                t1, t2, auto_update_acsn=body.auto_update_acsn
+            ),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Gagal proses Orthanc: {exc}") from exc
+
+
+@router.post("/api/orthanc/study-action")
+def trigger_orthanc_study_action(
+    body: OrthancStudyActionRequest,
+    runner: RunnerDep,
+) -> dict[str, Any]:
+    try:
+        return runner.run_orthanc_study_action(
+            study_id=body.study_id,
+            target_acsn=body.target_acsn,
+            study_uid=body.study_uid,
+            no_rawat=body.no_rawat,
+            update_acsn=body.update_acsn,
+            send_dicom=body.send_dicom,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Gagal aksi Orthanc: {exc}") from exc
 
 
 def _norm_jam_range(raw: Any) -> str:

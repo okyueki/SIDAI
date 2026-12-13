@@ -104,6 +104,19 @@ class OrthancConfig:
     modality: str = "DICOMROUTER"
     timeout_seconds: int = 15
     verify_ssl: bool = False
+    auto_update_accession: bool = False
+
+
+@dataclass
+class MwlConfig:
+    """Orthanc Modality Worklist (.wl) generator settings."""
+
+    enabled: bool = False
+    worklist_dir: str = "/app/worklists"
+    modality_aet_path: str = "/app/data/modality_aet.json"
+    default_aet: str = "ORTHANC"
+    interval_minutes: int = 2
+    lookback_days: int = 1
 
 
 @dataclass
@@ -131,6 +144,7 @@ class AppConfig:
     aplicares: AplicaresConfig = field(default_factory=AplicaresConfig)
     satusehat: SatuSehatConfig = field(default_factory=SatuSehatConfig)
     orthanc: OrthancConfig = field(default_factory=OrthancConfig)
+    mwl: MwlConfig = field(default_factory=MwlConfig)
     sync: SyncConfig = field(default_factory=SyncConfig)
     ui: UiConfig = field(default_factory=UiConfig)
 
@@ -250,6 +264,16 @@ def validate_config(config: AppConfig) -> AppConfig:
         )
     if not config.orthanc.modality.strip():
         raise ConfigError("Invalid value for 'orthanc.modality': must not be empty")
+    if config.mwl.interval_minutes < 1:
+        raise ConfigError(
+            f"Invalid value for 'mwl.interval_minutes': must be >= 1, got {config.mwl.interval_minutes}"
+        )
+    if config.mwl.lookback_days < 0:
+        raise ConfigError(
+            f"Invalid value for 'mwl.lookback_days': must be >= 0, got {config.mwl.lookback_days}"
+        )
+    if not config.mwl.default_aet.strip():
+        raise ConfigError("Invalid value for 'mwl.default_aet': must not be empty")
     if config.sync.interval_minutes < 1:
         raise ConfigError(
             f"Invalid value for 'sync.interval_minutes': must be >= 1, got {config.sync.interval_minutes}"
@@ -302,6 +326,7 @@ def load_config(path: Path) -> AppConfig:
         aplicares=_build_section(AplicaresConfig, raw_data, "aplicares"),
         satusehat=_build_section(SatuSehatConfig, raw_data, "satusehat"),
         orthanc=_build_section(OrthancConfig, raw_data, "orthanc"),
+        mwl=_build_section(MwlConfig, raw_data, "mwl"),
         sync=_build_section(SyncConfig, raw_data, "sync"),
         ui=_build_section(UiConfig, raw_data, "ui"),
     )
@@ -318,6 +343,7 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
     aplicares = AplicaresConfig(**asdict(config.aplicares))
     satusehat = SatuSehatConfig(**asdict(config.satusehat))
     orthanc = OrthancConfig(**asdict(config.orthanc))
+    mwl = MwlConfig(**asdict(config.mwl))
     sync = SyncConfig(**asdict(config.sync))
     ui = UiConfig(**asdict(config.ui))
 
@@ -370,6 +396,13 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
         ("MJKN_ORTHANC_MODALITY", orthanc, "modality", str),
         ("MJKN_ORTHANC_TIMEOUT_SECONDS", orthanc, "timeout_seconds", int),
         ("MJKN_ORTHANC_VERIFY_SSL", orthanc, "verify_ssl", bool),
+        ("MJKN_ORTHANC_AUTO_UPDATE_ACCESSION", orthanc, "auto_update_accession", bool),
+        ("MJKN_MWL_ENABLED", mwl, "enabled", bool),
+        ("MJKN_MWL_WORKLIST_DIR", mwl, "worklist_dir", str),
+        ("MJKN_MWL_MODALITY_AET_PATH", mwl, "modality_aet_path", str),
+        ("MJKN_MWL_DEFAULT_AET", mwl, "default_aet", str),
+        ("MJKN_MWL_INTERVAL_MINUTES", mwl, "interval_minutes", int),
+        ("MJKN_MWL_LOOKBACK_DAYS", mwl, "lookback_days", int),
         ("MJKN_SYNC_INTERVAL_MINUTES", sync, "interval_minutes", int),
         ("MJKN_SYNC_TRIGGER_SECOND", sync, "trigger_second", int),
         ("MJKN_SYNC_DAILY_RESET_TIME", sync, "daily_reset_time", str),
@@ -398,6 +431,7 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
             aplicares=aplicares,
             satusehat=satusehat,
             orthanc=orthanc,
+            mwl=mwl,
             sync=sync,
             ui=ui,
         )
@@ -482,7 +516,9 @@ def sanitize_config_for_display(config: AppConfig) -> dict[str, Any]:
             "modality": config.orthanc.modality,
             "timeout_seconds": config.orthanc.timeout_seconds,
             "verify_ssl": config.orthanc.verify_ssl,
+            "auto_update_accession": config.orthanc.auto_update_accession,
         },
+        "mwl": asdict(config.mwl),
         "sync": asdict(config.sync),
         "ui": asdict(config.ui),
     }

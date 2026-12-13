@@ -7,7 +7,7 @@ services:
     container_name: khanza-mobilejkn
     restart: unless-stopped
     ports:
-      - "5105:5105"
+      - "5100:5105"
     env_file:
       - path: .env
         required: false
@@ -17,6 +17,7 @@ services:
     volumes:
       - ./config.json:/app/config.json:ro
       - ./data:/app/data
+      - ./worklists:/app/worklists
     networks:
       - simrs_net
 

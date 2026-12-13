@@ -48,6 +48,15 @@ class OrthancClient:
         """Return True when Orthanc sync is enabled and URL is configured."""
         return bool(self._config.enabled and self._config.url.strip())
 
+    def is_configured(self) -> bool:
+        """Return True when Orthanc URL is filled (for manual UI crosscheck)."""
+        return bool(self.base_url())
+
+    @property
+    def auto_update_accession(self) -> bool:
+        """Return True when safe 1-to-1 automatic AccessionNumber update is enabled."""
+        return bool(self._config.auto_update_accession)
+
     @property
     def modality(self) -> str:
         """Return the configured target modality name."""
@@ -89,22 +98,18 @@ class OrthancClient:
             with suppress(Exception):
                 sess.close()
 
-    def find_studies(self, patient_id: str, tgl1: date, tgl2: date) -> list[dict[str, Any]]:
-        """Query Orthanc ``POST /tools/find`` for Study objects matching PatientID and StudyDate."""
+    def find_studies(
+        self, patient_id: str | None, tgl1: date, tgl2: date
+    ) -> list[dict[str, Any]]:
+        """Query Orthanc ``POST /tools/find`` for Study objects matching StudyDate and optional PatientID."""
         base = self.base_url()
         if not base:
             raise ValueError("URL Orthanc belum diisi.")
-        clean_pid = patient_id.strip()
-        if not clean_pid:
-            return []
-        payload = {
-            "Level": "Study",
-            "Expand": True,
-            "Query": {
-                "StudyDate": f"{tgl1:%Y%m%d}-{tgl2:%Y%m%d}",
-                "PatientID": clean_pid,
-            },
-        }
+        query: dict[str, str] = {"StudyDate": f"{tgl1:%Y%m%d}-{tgl2:%Y%m%d}"}
+        clean_pid = (patient_id or "").strip()
+        if clean_pid:
+            query["PatientID"] = clean_pid
+        payload = {"Level": "Study", "Expand": True, "Query": query}
         resp = self._get_session().post(
             f"{base}/tools/find",
             json=payload,
@@ -117,6 +122,39 @@ class OrthancClient:
         if isinstance(data, list):
             return [item for item in data if isinstance(item, dict)]
         return []
+
+    def modify_accession(self, study_id: str, accession_number: str) -> str:
+        """Update DICOM ``AccessionNumber`` on an Orthanc study and return the new Study ID."""
+        base = self.base_url()
+        if not base:
+            raise ValueError("URL Orthanc belum diisi.")
+        clean_id = study_id.strip()
+        clean_acc = accession_number.strip()
+        if not clean_id:
+            raise ValueError("Study ID Orthanc kosong.")
+        if not clean_acc:
+            raise ValueError("Accession Number tidak boleh kosong.")
+        payload = {
+            "Replace": {"AccessionNumber": clean_acc},
+            "KeepSource": False,
+        }
+        resp = self._get_session().post(
+            f"{base}/studies/{clean_id}/modify",
+            json=payload,
+            auth=self._auth(),
+            timeout=self._config.timeout_seconds,
+            verify=self._config.verify_ssl,
+        )
+        resp.raise_for_status()
+        try:
+            data = resp.json()
+            if isinstance(data, dict):
+                new_id = str(data.get("ID") or "").strip()
+                if new_id:
+                    return new_id
+        except ValueError:
+            pass
+        return clean_id
 
     def send_study_to_modality(self, study_id: str, modality: str | None = None) -> dict[str, Any]:
         """Forward an Orthanc Study ID via ``POST /modalities/{modality}/store``."""

@@ -36,6 +36,72 @@ _NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 _TTV_BY_KEY: dict[str, VitalSignSpec] = {spec.key: spec for spec in TTV_SPECS}
 
 
+def build_khanza_accession(noorder: Any, kd_jenis_prw: Any) -> str:
+    """Build Khanza radiology AccessionNumber (``noorder`` without 'PR' + ``kd_jenis_prw``)."""
+    return f"{str(noorder or '').strip().replace('PR', '')}{str(kd_jenis_prw or '').strip()}"
+
+
+def _extract_orthanc_study_meta(study: dict[str, Any], modality: str) -> dict[str, Any]:
+    """Extract normalized DICOM metadata from an expanded Orthanc ``/tools/find`` study."""
+    study_id = str(study.get("ID") or "").strip()
+    main_tags = study.get("MainDicomTags")
+    tags = main_tags if isinstance(main_tags, dict) else {}
+    study_uid = str(tags.get("StudyInstanceUID") or study.get("StudyInstanceUID") or "").strip()
+    orthanc_acsn = str(tags.get("AccessionNumber") or "").strip()
+    study_date = str(tags.get("StudyDate") or "").strip()
+    study_desc = str(tags.get("StudyDescription") or "").strip()
+    raw_mods = tags.get("ModalitiesInStudy") or study.get("ModalitiesInStudy") or ""
+    if isinstance(raw_mods, list):
+        modalities = "/".join(str(m).strip() for m in raw_mods if str(m).strip())
+    else:
+        modalities = str(raw_mods).strip()
+    series = study.get("Series")
+    series_count = len(series) if isinstance(series, list) else 0
+    clean_mod = (modality or "DICOMROUTER").strip() or "DICOMROUTER"
+    dedup_keys: list[str] = []
+    if study_uid:
+        dedup_keys.append(f"{clean_mod}|uid:{study_uid}")
+    if study_id:
+        dedup_keys.append(f"{clean_mod}|orthanc:{study_id}")
+    return {
+        "study_id": study_id,
+        "study_uid": study_uid,
+        "orthanc_acsn": orthanc_acsn,
+        "study_date": study_date,
+        "study_desc": study_desc,
+        "modalities": modalities,
+        "series_count": series_count,
+        "dedup_keys": tuple(dedup_keys),
+    }
+
+
+def _crosscheck_item(order: dict[str, Any], **overrides: Any) -> dict[str, Any]:
+    """Build a normalized Khanza-vs-Orthanc crosscheck row dictionary."""
+    item: dict[str, Any] = {
+        "no_rawat": str(order.get("no_rawat") or "").strip(),
+        "no_rkm_medis": str(order.get("no_rkm_medis") or "").strip(),
+        "nm_pasien": str(order.get("nm_pasien") or "").strip(),
+        "noorder": str(order.get("noorder") or "").strip(),
+        "kd_jenis_prw": str(order.get("kd_jenis_prw") or "").strip(),
+        "nm_perawatan": str(order.get("nm_perawatan") or "").strip(),
+        "tgl_permintaan": fmt_date_key(order.get("tgl_permintaan")),
+        "jam_permintaan": fmt_time_key(order.get("jam_permintaan")),
+        "target_acsn": build_khanza_accession(order.get("noorder"), order.get("kd_jenis_prw")),
+        "study_id": "",
+        "study_uid": "",
+        "orthanc_acsn": "",
+        "study_date": "",
+        "modalities": "",
+        "series_count": 0,
+        "status": "belum_orthanc",
+        "auto_safe": False,
+        "pesan": "Belum ada study di Orthanc pada rentang tanggal ini",
+        "candidate_studies": [],
+    }
+    item.update(overrides)
+    return item
+
+
 @dataclass
 class SatuSehatSyncSummary:
     """Outcome counters and per-phase durations for one Satu Sehat sync cycle."""
@@ -1768,6 +1834,7 @@ class SatuSehatSyncEngine:
         level: str,
         message: str,
         *,
+        category: str = "satusehat",
         no_rawat: str | None = None,
     ) -> None:
         if on_event is not None:
@@ -1776,7 +1843,7 @@ class SatuSehatSyncEngine:
                     level=level,
                     message=message,
                     timestamp=datetime.now(),
-                    category="satusehat",
+                    category=category,
                     no_rawat=no_rawat,
                 )
             )
@@ -2341,6 +2408,359 @@ class SatuSehatSyncEngine:
             on_event=on_event,
         )
 
+    def run_orthanc_study_action(
+        self,
+        *,
+        study_id: str,
+        target_acsn: str,
+        study_uid: str = "",
+        modality: str | None = None,
+        update_acsn: bool = True,
+        send_dicom: bool = True,
+        no_rawat: str | None = None,
+        on_event: Callable[[SyncEvent], None] | None = None,
+    ) -> dict[str, Any]:
+        """Optionally update AccessionNumber via Orthanc ``/modify`` and forward to DICOM Router."""
+        if self._orthanc_client is None or not self._orthanc_client.is_configured():
+            raise RuntimeError("Konfigurasi URL Orthanc belum diisi.")
+
+        target_mod = (modality or self._orthanc_client.modality or "DICOMROUTER").strip() or "DICOMROUTER"
+        effective_study_id = study_id.strip()
+        clean_uid = study_uid.strip()
+        clean_acsn = target_acsn.strip()
+        if not effective_study_id:
+            raise ValueError("Study ID Orthanc kosong.")
+
+        if update_acsn:
+            if not clean_acsn:
+                raise ValueError("Accession Number target kosong.")
+            effective_study_id = self._orthanc_client.modify_accession(effective_study_id, clean_acsn)
+            self._emit(
+                on_event,
+                "info",
+                f"Update ACSN {study_id.strip()} -> {clean_acsn} (Study ID: {effective_study_id})",
+                category="orthanc",
+                no_rawat=(no_rawat or "").strip() or None,
+            )
+
+        dedup_keys: list[str] = []
+        if clean_uid:
+            dedup_keys.append(f"{target_mod}|uid:{clean_uid}")
+        if effective_study_id:
+            dedup_keys.append(f"{target_mod}|orthanc:{effective_study_id}")
+
+        if send_dicom:
+            result = self._orthanc_client.send_study_to_modality(effective_study_id, target_mod)
+            self._validate_orthanc_store_response(result)
+            self._mark_dicom_study_sent(
+                modality=target_mod,
+                study_id=effective_study_id,
+                study_uid=clean_uid,
+                dedup_keys=tuple(dedup_keys),
+            )
+            self._emit(
+                on_event,
+                "success",
+                f"DicomRouter terkirim ({clean_acsn or effective_study_id}) -> {target_mod} [study {effective_study_id}]",
+                category="orthanc",
+                no_rawat=(no_rawat or "").strip() or None,
+            )
+
+        return {
+            "ok": True,
+            "old_study_id": study_id.strip(),
+            "study_id": effective_study_id,
+            "study_uid": clean_uid,
+            "accession": clean_acsn,
+            "sent": bool(send_dicom),
+            "modality": target_mod,
+        }
+
+    def _match_patient_radiology_studies(
+        self,
+        patient_orders: list[dict[str, Any]],
+        studies: list[dict[str, Any]],
+        modality: str,
+    ) -> list[dict[str, Any]]:
+        """Pair Khanza radiology orders against Orthanc studies for one patient."""
+        parsed_studies = [
+            meta
+            for meta in (_extract_orthanc_study_meta(st, modality) for st in studies)
+            if meta["study_id"]
+        ]
+        matched_order_indices: set[int] = set()
+        matched_study_ids: set[str] = set()
+        results: dict[int, dict[str, Any]] = {}
+
+        for idx, order in enumerate(patient_orders):
+            target_acsn = build_khanza_accession(order.get("noorder"), order.get("kd_jenis_prw")).lower()
+            if not target_acsn:
+                continue
+            for st in parsed_studies:
+                if st["study_id"] in matched_study_ids:
+                    continue
+                if st["orthanc_acsn"].lower() == target_acsn:
+                    sent = self._is_dicom_study_sent(st["dedup_keys"])
+                    results[idx] = _crosscheck_item(
+                        order,
+                        study_id=st["study_id"],
+                        study_uid=st["study_uid"],
+                        orthanc_acsn=st["orthanc_acsn"],
+                        study_date=st["study_date"],
+                        modalities=st["modalities"],
+                        series_count=st["series_count"],
+                        status="terkirim" if sent else "siap_kirim",
+                        pesan="Sudah terkirim ke DICOMROUTER" if sent else "ACSN cocok, siap kirim ke DICOMROUTER",
+                    )
+                    matched_order_indices.add(idx)
+                    matched_study_ids.add(st["study_id"])
+                    break
+
+        unmatched_indices = [i for i in range(len(patient_orders)) if i not in matched_order_indices]
+        unmatched_studies = [st for st in parsed_studies if st["study_id"] not in matched_study_ids]
+        candidate_list = [
+            {
+                "study_id": st["study_id"],
+                "study_uid": st["study_uid"],
+                "orthanc_acsn": st["orthanc_acsn"],
+                "study_date": st["study_date"],
+                "study_desc": st["study_desc"],
+                "modalities": st["modalities"],
+                "series_count": st["series_count"],
+            }
+            for st in (unmatched_studies or parsed_studies)
+        ]
+
+        for idx in unmatched_indices:
+            order = patient_orders[idx]
+            if not parsed_studies:
+                results[idx] = _crosscheck_item(order)
+                continue
+            if len(unmatched_indices) == 1 and len(unmatched_studies) == 1:
+                st = unmatched_studies[0]
+                sent = self._is_dicom_study_sent(st["dedup_keys"])
+                if sent:
+                    status, auto_safe, pesan = "terkirim", False, "Sudah terkirim ke DICOMROUTER"
+                elif not st["orthanc_acsn"]:
+                    status, auto_safe, pesan = (
+                        "perlu_acsn",
+                        True,
+                        "ACSN Orthanc kosong (1 order vs 1 study — aman auto-update)",
+                    )
+                else:
+                    target_acsn = build_khanza_accession(order.get("noorder"), order.get("kd_jenis_prw"))
+                    status, auto_safe, pesan = (
+                        "beda_acsn",
+                        False,
+                        f"ACSN Orthanc '{st['orthanc_acsn']}' beda dari '{target_acsn}'",
+                    )
+                results[idx] = _crosscheck_item(
+                    order,
+                    study_id=st["study_id"],
+                    study_uid=st["study_uid"],
+                    orthanc_acsn=st["orthanc_acsn"],
+                    study_date=st["study_date"],
+                    modalities=st["modalities"],
+                    series_count=st["series_count"],
+                    status=status,
+                    auto_safe=auto_safe,
+                    pesan=pesan,
+                    candidate_studies=candidate_list,
+                )
+            else:
+                results[idx] = _crosscheck_item(
+                    order,
+                    status="ambigu",
+                    candidate_studies=candidate_list,
+                    pesan=f"Ambigu ({len(unmatched_indices)} order vs {len(unmatched_studies)} study belum cocok) — pilih manual",
+                )
+
+        return [results[i] for i in range(len(patient_orders))]
+
+    def inspect_orthanc_crosscheck(self, tgl1: date, tgl2: date) -> dict[str, Any]:
+        """Compare Khanza radiology orders against Orthanc studies on ``[tgl1, tgl2]``."""
+        unavailable: list[str] = []
+        orders = self._repo.get_radiology_crosscheck_orders(tgl1, tgl2, unavailable=unavailable)
+        orthanc = self._orthanc_client
+        configured = bool(orthanc is not None and orthanc.is_configured())
+        enabled = bool(orthanc is not None and orthanc.is_enabled())
+        modality = (orthanc.modality if orthanc is not None else "DICOMROUTER") or "DICOMROUTER"
+        auto_acsn = bool(orthanc is not None and orthanc.auto_update_accession)
+
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        mrn_order: list[str] = []
+        for row in orders:
+            mrn = str(row.get("no_rkm_medis") or "").strip()
+            if mrn not in grouped:
+                grouped[mrn] = []
+                mrn_order.append(mrn)
+            grouped[mrn].append(row)
+
+        items: list[dict[str, Any]] = []
+        orthanc_errors: list[str] = []
+        studies_by_mrn: dict[str, list[dict[str, Any]]] = {}
+        bulk_error: str | None = None
+
+        if configured and orthanc is not None and mrn_order:
+            try:
+                all_studies = orthanc.find_studies("", tgl1, tgl2)
+                for study in all_studies:
+                    ptags = study.get("PatientMainDicomTags")
+                    pid = str(ptags.get("PatientID") or "").strip() if isinstance(ptags, dict) else ""
+                    if pid:
+                        studies_by_mrn.setdefault(pid, []).append(study)
+            except Exception as exc:
+                bulk_error = str(exc)
+                orthanc_errors.append(bulk_error)
+
+        for mrn in mrn_order:
+            patient_orders = grouped[mrn]
+            if not configured or orthanc is None or not mrn:
+                matched = self._match_patient_radiology_studies(patient_orders, [], modality)
+                if not configured:
+                    for it in matched:
+                        it["pesan"] = "URL Orthanc belum diisi di config.json"
+                items.extend(matched)
+            elif bulk_error is not None:
+                items.extend(
+                    _crosscheck_item(row, status="gagal", pesan=f"Gagal query Orthanc: {bulk_error}")
+                    for row in patient_orders
+                )
+            else:
+                items.extend(
+                    self._match_patient_radiology_studies(
+                        patient_orders, studies_by_mrn.get(mrn, []), modality
+                    )
+                )
+
+        counts = Counter(item["status"] for item in items)
+        return {
+            "configured": configured,
+            "enabled": enabled,
+            "auto_update_accession": auto_acsn,
+            "modality": modality,
+            "unavailable_tables": unavailable,
+            "errors": orthanc_errors,
+            "summary": {
+                "total": len(items),
+                "terkirim": counts.get("terkirim", 0),
+                "siap_kirim": counts.get("siap_kirim", 0),
+                "perlu_acsn": counts.get("perlu_acsn", 0) + counts.get("beda_acsn", 0),
+                "ambigu": counts.get("ambigu", 0),
+                "belum_orthanc": counts.get("belum_orthanc", 0),
+                "gagal": counts.get("gagal", 0),
+            },
+            "items": items,
+        }
+
+    def run_orthanc_crosscheck_sync(
+        self,
+        tgl1: date,
+        tgl2: date,
+        *,
+        auto_update_acsn: bool = False,
+        refresh: bool = True,
+        on_event: Callable[[SyncEvent], None] | None = None,
+    ) -> dict[str, Any]:
+        """Execute safe 1-to-1 ACSN updates (when requested) and DICOM Router forwarding."""
+        snapshot = self.inspect_orthanc_crosscheck(tgl1, tgl2)
+        if not snapshot["configured"]:
+            return {
+                "ok": False,
+                "message": "URL Orthanc belum diisi di config.json.",
+                "updated": 0,
+                "sent": 0,
+                "skipped": snapshot["summary"]["total"],
+                "failed": 0,
+                **snapshot,
+            }
+
+        updated = 0
+        sent = 0
+        skipped = 0
+        failed = 0
+        seen_studies: set[str] = set()
+
+        for item in snapshot["items"]:
+            status = item["status"]
+            study_id = item["study_id"]
+            nr = item["no_rawat"] or None
+            if status in {"terkirim", "belum_orthanc"}:
+                skipped += 1
+                continue
+            if status in {"ambigu", "beda_acsn"}:
+                skipped += 1
+                self._emit(
+                    on_event,
+                    "warning",
+                    f"Orthanc dilewati ({item['no_rawat']} / {item['nm_pasien']}): {item['pesan']}",
+                    category="orthanc",
+                    no_rawat=nr,
+                )
+                continue
+            if status == "perlu_acsn" and not (auto_update_acsn and item["auto_safe"]):
+                skipped += 1
+                continue
+            if status not in {"siap_kirim", "perlu_acsn"} or not study_id:
+                if status == "gagal":
+                    failed += 1
+                else:
+                    skipped += 1
+                continue
+            if study_id in seen_studies:
+                skipped += 1
+                continue
+            seen_studies.add(study_id)
+
+            do_update = status == "perlu_acsn"
+            try:
+                self.run_orthanc_study_action(
+                    study_id=study_id,
+                    target_acsn=item["target_acsn"],
+                    study_uid=item["study_uid"],
+                    modality=snapshot["modality"],
+                    update_acsn=do_update,
+                    send_dicom=True,
+                    no_rawat=nr,
+                    on_event=on_event,
+                )
+                if do_update:
+                    updated += 1
+                sent += 1
+            except Exception as exc:
+                failed += 1
+                self._emit(
+                    on_event,
+                    "warning",
+                    f"Orthanc gagal ({item['target_acsn']} / {study_id}): {exc}",
+                    category="orthanc",
+                    no_rawat=nr,
+                )
+
+        refreshed = (
+            self.inspect_orthanc_crosscheck(tgl1, tgl2)
+            if refresh and (updated > 0 or sent > 0)
+            else snapshot
+        )
+        self._emit(
+            on_event,
+            "info" if failed == 0 else "warning",
+            f"Kroscek Orthanc selesai: {updated} ACSN diupdate, {sent} dikirim ke {snapshot['modality']}, {skipped} dilewati, {failed} gagal.",
+            category="orthanc",
+        )
+        return {
+            "ok": failed == 0,
+            "message": (
+                f"Selesai: {updated} ACSN diupdate, {sent} study dikirim ke "
+                f"{snapshot['modality']}, {skipped} dilewati, {failed} gagal."
+            ),
+            "updated": updated,
+            "sent": sent,
+            "skipped": skipped,
+            "failed": failed,
+            **refreshed,
+        }
+
     def _sync_dicom_router(
         self,
         tgl1: date,
@@ -2355,6 +2775,29 @@ class SatuSehatSyncEngine:
         """Forward radiology Orthanc studies to DICOMROUTER modality (Khanza kirimdicomrouter)."""
         if self._orthanc_client is None or not self._orthanc_client.is_enabled():
             return
+        handled_mrns: set[str] = set()
+        if not no_rawat and self._orthanc_client.auto_update_accession:
+            auto_res = self.run_orthanc_crosscheck_sync(
+                tgl1,
+                tgl2,
+                auto_update_acsn=True,
+                refresh=False,
+                on_event=on_event,
+            )
+            sent_count = int(auto_res.get("sent", 0))
+            failed_count = int(auto_res.get("failed", 0))
+            summary.processed += sent_count + failed_count
+            summary.succeeded += sent_count
+            summary.failed += failed_count
+            if sent_count > 0:
+                summary.by_resource["DicomRouter"] = (
+                    summary.by_resource.get("DicomRouter", 0) + sent_count
+                )
+            handled_mrns = {
+                str(it.get("no_rkm_medis") or "").strip()
+                for it in auto_res.get("items", [])
+                if it.get("no_rkm_medis")
+            }
         rows = self._repo.get_radiology_patients_for_dicom(
             tgl1, tgl2, no_rawat=no_rawat, unavailable=unavailable
         )
@@ -2363,7 +2806,7 @@ class SatuSehatSyncEngine:
         for row in rows:
             mrn = str(row.get("no_rkm_medis") or "").strip()
             nr = str(row.get("no_rawat") or "").strip() or None
-            if not mrn:
+            if not mrn or mrn in handled_mrns:
                 continue
             find_t1, find_t2 = tgl1, tgl2
             if no_rawat:
@@ -2382,7 +2825,7 @@ class SatuSehatSyncEngine:
                 summary.failed += 1
                 err = f"DicomRouter find {mrn} gagal: {exc}"
                 summary.errors.append(err)
-                self._emit(on_event, "warning", err, no_rawat=nr)
+                self._emit(on_event, "warning", err, category="orthanc", no_rawat=nr)
                 continue
 
             identified_studies = [
@@ -2416,7 +2859,7 @@ class SatuSehatSyncEngine:
                     summary.failed += 1
                     err = f"DicomRouter store {mrn} ({study_id}) gagal: {exc}"
                     summary.errors.append(err)
-                    self._emit(on_event, "warning", err, no_rawat=nr)
+                    self._emit(on_event, "warning", err, category="orthanc", no_rawat=nr)
                 else:
                     persisted = self._mark_dicom_study_sent(
                         modality=modality,
@@ -2426,7 +2869,7 @@ class SatuSehatSyncEngine:
                     )
                     summary.succeeded += 1
                     summary.by_resource["DicomRouter"] = summary.by_resource.get("DicomRouter", 0) + 1
-                    self._emit(on_event, "success", f"DicomRouter {mrn} -> study {study_id}", no_rawat=nr)
+                    self._emit(on_event, "success", f"DicomRouter {mrn} -> study {study_id}", category="orthanc", no_rawat=nr)
                     if not persisted:
                         self._emit(
                             on_event,
@@ -2434,6 +2877,7 @@ class SatuSehatSyncEngine:
                             "DicomRouter terkirim, tetapi catatan anti-duplikasi "
                             "gagal disimpan ke state DB; study dapat terkirim "
                             "ulang setelah restart.",
+                            category="orthanc",
                             no_rawat=nr,
                         )
 

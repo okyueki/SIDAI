@@ -9,10 +9,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=0.3.0">
+  <link rel="stylesheet" href="/styles.css?v=0.4.0">
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
-  <script defer src="/app.js?v=0.3.0"></script>
+  <script defer src="/app.js?v=0.4.0"></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Lewati ke konten utama</a>
@@ -55,8 +55,16 @@
           <span class="nav-index">05</span>
           <span>Satu Sehat</span>
         </button>
-        <button class="nav-btn" data-page="diagnostics">
+        <button class="nav-btn" data-page="mwl">
           <span class="nav-index">06</span>
+          <span>Modality Worklist</span>
+        </button>
+        <button class="nav-btn" data-page="orthanc">
+          <span class="nav-index">07</span>
+          <span>Orthanc &amp; DICOM Router</span>
+        </button>
+        <button class="nav-btn" data-page="diagnostics">
+          <span class="nav-index">08</span>
           <span>Diagnostik &amp; Config</span>
         </button>
       </nav>
@@ -143,6 +151,8 @@
                     <option value="mjkn">Mobile JKN saja</option>
                     <option value="aplicares">Aplicares saja</option>
                     <option value="satusehat">Satu Sehat saja</option>
+                    <option value="mwl">MWL (Worklist)</option>
+                    <option value="orthanc">Orthanc / DICOM Router</option>
                     <option value="ALL">Semua Service</option>
                   </select>
                 </div>
@@ -393,6 +403,10 @@
                 <dl id="cfg-orthanc-list" class="kv-list"></dl>
               </div>
               <div class="card section-box">
+                <h3>Modality Worklist (Orthanc MWL)</h3>
+                <dl id="cfg-mwl-list" class="kv-list"></dl>
+              </div>
+              <div class="card section-box">
                 <h3>Jadwal Sinkronisasi &amp; Log</h3>
                 <dl id="cfg-sync-list" class="kv-list"></dl>
               </div>
@@ -609,6 +623,153 @@
                 <span id="ss-log-count" class="hint mono">0 log</span>
               </div>
               <div id="ss-log-viewer" class="log-viewer" role="log" aria-live="polite"></div>
+            </div>
+          </section>
+
+          <!-- MODALITY WORKLIST (MWL) PAGE -->
+          <section id="page-mwl" class="page" aria-label="Orthanc Modality Worklist">
+            <div class="card toolbar">
+              <span id="mwl-enabled-pill" class="pill pill-neutral">Auto-Sync: Nonaktif</span>
+              <span id="mwl-dir-pill" class="pill pill-neutral mono">Folder: -</span>
+              <button id="mwl-load-btn" class="btn" type="button">Muat Order</button>
+              <div class="spacer"></div>
+              <button id="mwl-sync-btn" class="btn btn-primary" type="button">Generate MWL Sekarang</button>
+            </div>
+
+            <div class="metrics-grid" role="group" aria-label="Ringkasan Modality Worklist">
+              <div class="metric-card">
+                <span class="metric-title">Total Order</span>
+                <span id="mwl-metric-total" class="metric-value mono">0</span>
+                <span class="metric-sub">Permintaan radiologi bertgl sampel</span>
+              </div>
+              <div class="metric-card metric-ok">
+                <span class="metric-title">File .wl Siap</span>
+                <span id="mwl-metric-ready" class="metric-value mono">0</span>
+                <span class="metric-sub">Sudah ada / baru dibuat</span>
+              </div>
+              <div class="metric-card metric-warn">
+                <span class="metric-title">Menunggu / Dilewati</span>
+                <span id="mwl-metric-pending" class="metric-value mono">0</span>
+                <span class="metric-sub">Belum dibuat / sudah ada</span>
+              </div>
+              <div class="metric-card metric-err">
+                <span class="metric-title">Gagal</span>
+                <span id="mwl-metric-failed" class="metric-value mono">0</span>
+                <span class="metric-sub">Cek izin folder worklists</span>
+              </div>
+            </div>
+
+            <div id="mwl-status-banner" class="card banner">
+              Klik 'Muat Order' untuk memeriksa permintaan radiologi vs file .wl di folder worklist Orthanc.
+            </div>
+
+            <div class="card table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>No. Order / Accession</th>
+                    <th>No. RM</th>
+                    <th>Nama Pasien</th>
+                    <th>Pemeriksaan</th>
+                    <th>Modality / AET</th>
+                    <th>Status</th>
+                    <th>Keterangan</th>
+                  </tr>
+                </thead>
+                <tbody id="mwl-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- ORTHANC & DICOM ROUTER CROSSCHECK PAGE -->
+          <section id="page-orthanc" class="page" aria-label="Kroscek Orthanc dan DICOM Router">
+            <div class="card toolbar">
+              <span id="or-enabled-pill" class="pill pill-neutral">Auto-Sync: Nonaktif</span>
+              <span id="or-host-pill" class="pill pill-neutral mono">Orthanc: -</span>
+              <div class="field-group">
+                <label for="or-tgl1">Tanggal 1</label>
+                <input type="date" id="or-tgl1">
+              </div>
+              <div class="field-group">
+                <label for="or-tgl2">Tanggal 2</label>
+                <input type="date" id="or-tgl2">
+              </div>
+              <button id="or-load-btn" class="btn" type="button">Muat Kroscek</button>
+              <label class="inline-check">
+                <input type="checkbox" id="or-auto-acsn-chk"> Auto Update ACSN (1-to-1)
+              </label>
+              <div class="spacer"></div>
+              <button id="or-sync-btn" class="btn btn-primary" type="button">Proses &amp; Kirim DICOMROUTER</button>
+            </div>
+
+            <div class="metrics-grid" role="group" aria-label="Ringkasan kroscek Orthanc">
+              <div class="metric-card">
+                <span class="metric-title">Total Order Khanza</span>
+                <span id="or-metric-total" class="metric-value mono">0</span>
+                <span class="metric-sub">Permintaan radiologi pada rentang tanggal</span>
+              </div>
+              <div class="metric-card metric-ok">
+                <span class="metric-title">Terkirim</span>
+                <span id="or-metric-sent" class="metric-value mono">0</span>
+                <span class="metric-sub">Sudah tercatat di DICOMROUTER</span>
+              </div>
+              <div class="metric-card metric-warn">
+                <span class="metric-title">Siap / Perlu ACSN</span>
+                <span id="or-metric-action" class="metric-value mono">0</span>
+                <span class="metric-sub">Siap kirim atau 1-to-1 auto-ACSN</span>
+              </div>
+              <div class="metric-card metric-err">
+                <span class="metric-title">Ambigu / Belum di Orthanc</span>
+                <span id="or-metric-pending" class="metric-value mono">0</span>
+                <span class="metric-sub">Butuh pilih manual atau belum difoto</span>
+              </div>
+            </div>
+
+            <div id="or-status-banner" class="card banner">
+              Klik 'Muat Kroscek' untuk membandingkan order radiologi Khanza dengan Study &amp; AccessionNumber di Orthanc.
+            </div>
+
+            <div class="filter-row">
+              <input type="search" id="or-search" class="grow" aria-label="Cari kroscek Orthanc" placeholder="Cari No. Rawat, No. RM, pasien, pemeriksaan, Target ACSN, Study ID...">
+              <select id="or-status-filter" aria-label="Filter status kroscek Orthanc">
+                <option value="ALL">Semua Status</option>
+                <option value="ACTIONABLE">Perlu Aksi (Siap / ACSN / Ambigu)</option>
+                <option value="siap_kirim">Siap Kirim</option>
+                <option value="perlu_acsn">Perlu Update ACSN</option>
+                <option value="beda_acsn">Beda ACSN</option>
+                <option value="ambigu">Ambigu (Pilih Manual)</option>
+                <option value="terkirim">Terkirim</option>
+                <option value="belum_orthanc">Belum di Orthanc</option>
+                <option value="gagal">Gagal</option>
+              </select>
+            </div>
+
+            <div class="card table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Tgl / Jam</th>
+                    <th>No. Rawat / RM</th>
+                    <th>Pasien &amp; Pemeriksaan (Khanza)</th>
+                    <th>Target ACSN Khanza</th>
+                    <th>Orthanc Study &amp; ACSN</th>
+                    <th>Status</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="or-tbody"></tbody>
+              </table>
+            </div>
+
+            <div class="card console-shell">
+              <div class="filter-row console-bar">
+                <span class="hint"><strong>Log Orthanc &amp; DICOM Router</strong></span>
+                <div class="spacer"></div>
+                <span id="or-log-count" class="hint mono">0 log</span>
+              </div>
+              <div id="or-log-viewer" class="log-viewer" role="log" aria-live="polite" style="max-height: 220px;"></div>
             </div>
           </section>
         </div>

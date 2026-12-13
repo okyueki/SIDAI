@@ -18,6 +18,9 @@
     ssVisits: [],
     ssTraces: [],
     ssTracesLoadedOnce: false,
+    mwlLoadedOnce: false,
+    orthancItems: [],
+    orthancLoadedOnce: false,
   };
 
   const esc = (v) =>
@@ -127,6 +130,13 @@
       if (!state.satusehatLoadedOnce) loadSatuSehatSummary();
       if (state.activeSsTab === "logs") renderSatuSehatLogs();
     }
+    if (key === "mwl" && !state.mwlLoadedOnce) {
+      loadMwlStatus();
+    }
+    if (key === "orthanc") {
+      if (!state.orthancLoadedOnce) loadOrthancCrosscheck();
+      renderOrthancLogs();
+    }
     if (key === "diagnostics") {
       loadPublicConfig();
     }
@@ -140,6 +150,8 @@
   const dataTgl2 = document.getElementById("data-tgl2");
   const ssTgl1 = document.getElementById("ss-tgl1");
   const ssTgl2 = document.getElementById("ss-tgl2");
+  const orTgl1 = document.getElementById("or-tgl1");
+  const orTgl2 = document.getElementById("or-tgl2");
   const t0 = todayIso();
   monTgl1.value = t0;
   monTgl2.value = t0;
@@ -147,6 +159,8 @@
   dataTgl2.value = t0;
   if (ssTgl1) ssTgl1.value = t0;
   if (ssTgl2) ssTgl2.value = t0;
+  if (orTgl1) orTgl1.value = t0;
+  if (orTgl2) orTgl2.value = t0;
 
   async function pushDateRange() {
     if (!monTgl1.value || !monTgl2.value) return;
@@ -194,8 +208,8 @@
     const mode = categorySelect ? categorySelect.value : "bpjs";
     const cat = String(entry.category || "").toLowerCase();
     if (mode === "ALL") return true;
-    if (mode === "bpjs") return cat !== "satusehat";
-    if (mode === "mjkn") return cat !== "satusehat" && cat !== "aplicares";
+    if (mode === "bpjs") return cat !== "satusehat" && cat !== "mwl" && cat !== "orthanc";
+    if (mode === "mjkn") return cat !== "satusehat" && cat !== "aplicares" && cat !== "mwl" && cat !== "orthanc";
     return cat === mode;
   }
 
@@ -240,6 +254,7 @@
       }
     }
     renderSatuSehatLogs();
+    renderOrthancLogs();
   }
 
   if (categorySelect) {
@@ -923,7 +938,17 @@
           ["Username", cfg.orthanc.has_username ? "Tersedia (tersembunyi)" : "Kosong"],
           ["Password", cfg.orthanc.has_password ? "Tersedia (tersembunyi)" : "Kosong"],
           ["Modality", cfg.orthanc.modality || "DICOMROUTER"],
+          ["Auto Update ACSN", cfg.orthanc.auto_update_accession ? "Aktif (1-to-1 Aman)" : "Nonaktif (Manual UI)"],
           ["Verify SSL", cfg.orthanc.verify_ssl ? "Ya" : "Tidak"],
+        ]);
+      }
+      if (cfg.mwl) {
+        fill("cfg-mwl-list", [
+          ["Auto-Sync", cfg.mwl.enabled ? "Aktif" : "Nonaktif"],
+          ["Folder Worklist", cfg.mwl.worklist_dir],
+          ["Mapping AET", cfg.mwl.modality_aet_path || "Default AET"],
+          ["Default AET", cfg.mwl.default_aet],
+          ["Interval", `${cfg.mwl.interval_minutes} menit (H-${cfg.mwl.lookback_days})`],
         ]);
       }
       fill("cfg-sync-list", [
@@ -1881,6 +1906,337 @@
       }
     });
   }
+
+  // Modality Worklist (MWL)
+  function renderMwlRows(items) {
+    const tbody = document.getElementById("mwl-tbody");
+    if (!tbody) return;
+    if (!items || items.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8" class="hint">Tidak ada permintaan radiologi (H-1 s/d hari ini) dengan tgl_sampel terisi.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = items
+      .map((item, idx) => {
+        const badgeCls = item.status === "ok" || item.status === "skip" ? "pill-ok" : item.status === "gagal" ? "pill-err" : "pill-warn";
+        return `<tr>
+          <td class="mono">${idx + 1}</td>
+          <td class="mono">${esc(item.noorder)}</td>
+          <td class="mono">${esc(item.no_rkm_medis)}</td>
+          <td>${esc(item.nm_pasien)}</td>
+          <td>${esc(item.nm_perawatan)}</td>
+          <td class="mono">${esc(item.modality)} / ${esc(item.station_aet)}</td>
+          <td><span class="pill ${badgeCls}">${esc(String(item.status || "").toUpperCase())}</span></td>
+          <td>${esc(item.pesan)}</td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  async function loadMwlStatus() {
+    const btn = document.getElementById("mwl-load-btn");
+    const banner = document.getElementById("mwl-status-banner");
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api("/api/mwl/status");
+      state.mwlLoadedOnce = true;
+      const pill = document.getElementById("mwl-enabled-pill");
+      const dirPill = document.getElementById("mwl-dir-pill");
+      if (pill) {
+        pill.textContent = res.enabled ? `Auto-Sync: Aktif (${res.interval_minutes} mnt)` : "Auto-Sync: Nonaktif";
+        pill.className = res.enabled ? "pill pill-ok" : "pill pill-neutral";
+      }
+      if (dirPill) dirPill.textContent = `Folder: ${res.worklist_dir}`;
+      document.getElementById("mwl-metric-total").textContent = res.total ?? 0;
+      document.getElementById("mwl-metric-ready").textContent = res.ready ?? 0;
+      document.getElementById("mwl-metric-pending").textContent = res.pending ?? 0;
+      document.getElementById("mwl-metric-failed").textContent = res.failed ?? 0;
+      renderMwlRows(res.items || []);
+      if (banner) {
+        banner.className = "card banner ok";
+        banner.textContent = `Ditemukan ${res.total} order radiologi (${res.ready} file .wl siap, ${res.pending} belum dibuat).`;
+      }
+    } catch (err) {
+      if (banner) {
+        banner.className = "card banner error";
+        banner.textContent = `Gagal memuat MWL: ${err.message}`;
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function triggerMwlSync() {
+    const btn = document.getElementById("mwl-sync-btn");
+    const banner = document.getElementById("mwl-status-banner");
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api("/api/mwl/sync", { method: "POST" });
+      state.mwlLoadedOnce = true;
+      const items = res.items || [];
+      const readyCount = items.filter((i) => i.status === "ok" || i.status === "skip").length;
+      document.getElementById("mwl-metric-total").textContent = res.processed ?? 0;
+      document.getElementById("mwl-metric-ready").textContent = readyCount;
+      document.getElementById("mwl-metric-pending").textContent = 0;
+      document.getElementById("mwl-metric-failed").textContent = res.failed ?? 0;
+      renderMwlRows(items);
+      if (banner) {
+        banner.className = res.ok ? "card banner ok" : "card banner error";
+        banner.textContent = res.message || "Sinkronisasi MWL selesai.";
+      }
+    } catch (err) {
+      if (banner) {
+        banner.className = "card banner error";
+        banner.textContent = `Gagal generate MWL: ${err.message}`;
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  document.getElementById("mwl-load-btn")?.addEventListener("click", loadMwlStatus);
+  document.getElementById("mwl-sync-btn")?.addEventListener("click", triggerMwlSync);
+
+  // Orthanc & DICOM Router Crosscheck
+  function renderOrthancLogs() {
+    if (state.activePage !== "orthanc") return;
+    const viewer = document.getElementById("or-log-viewer");
+    const countEl = document.getElementById("or-log-count");
+    if (!viewer) return;
+    const orLogs = state.logs.filter((entry) => {
+      const cat = String(entry.category || "").toLowerCase();
+      return cat === "orthanc" || String(entry.message || "").includes("DicomRouter");
+    });
+    appendLogDom(viewer, orLogs);
+    if (countEl) countEl.textContent = `${orLogs.length} log`;
+    if (autoScrollChk?.checked) viewer.scrollTop = viewer.scrollHeight;
+  }
+
+  function renderOrthancRows() {
+    const tbody = document.getElementById("or-tbody");
+    if (!tbody) return;
+    const q = (document.getElementById("or-search")?.value || "").trim().toLowerCase();
+    const statusFilter = document.getElementById("or-status-filter")?.value || "ALL";
+    const filtered = (state.orthancItems || []).filter((item) => {
+      if (statusFilter === "ACTIONABLE") {
+        if (!["siap_kirim", "perlu_acsn", "beda_acsn", "ambigu"].includes(item.status)) return false;
+      } else if (statusFilter !== "ALL" && item.status !== statusFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return [
+        item.no_rawat,
+        item.no_rkm_medis,
+        item.nm_pasien,
+        item.noorder,
+        item.nm_perawatan,
+        item.target_acsn,
+        item.study_id,
+        item.orthanc_acsn,
+        item.pesan,
+      ].some((v) => String(v || "").toLowerCase().includes(q));
+    });
+
+    if (filtered.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8" class="hint">Tidak ada data order radiologi yang cocok dengan filter.</td></tr>';
+      return;
+    }
+
+    const badgeMap = {
+      terkirim: ["pill-ok", "TERKIRIM"],
+      siap_kirim: ["pill-ok", "SIAP KIRIM"],
+      perlu_acsn: ["pill-warn", "PERLU ACSN"],
+      beda_acsn: ["pill-warn", "BEDA ACSN"],
+      ambigu: ["pill-err", "AMBIGU"],
+      belum_orthanc: ["pill-neutral", "BELUM DI ORTHANC"],
+      gagal: ["pill-err", "GAGAL"],
+    };
+
+    tbody.innerHTML = filtered
+      .map((item, idx) => {
+        const [badgeCls, badgeLabel] = badgeMap[item.status] || ["pill-neutral", String(item.status || "").toUpperCase()];
+        const orthancInfo = item.study_id
+          ? `<div class="mono">${esc(item.study_id.slice(0, 14))}${item.study_id.length > 14 ? "…" : ""}</div>
+             <div class="hint mono">ACSN: ${esc(item.orthanc_acsn || "(kosong)")}${item.modalities ? ` • ${esc(item.modalities)}` : ""} • ${item.series_count || 0} series</div>`
+          : `<span class="hint">${esc(item.pesan || "Belum ada di Orthanc")}</span>`;
+
+        const orBtn = (label, cls, updateFlag) =>
+          `<button class="btn btn-sm ${cls} or-action-btn" type="button" data-study-id="${esc(item.study_id)}" data-study-uid="${esc(item.study_uid)}" data-acsn="${esc(item.target_acsn)}" data-nr="${esc(item.no_rawat)}" data-update="${updateFlag}">${label}</button>`;
+
+        let actionHtml = '<span class="hint">-</span>';
+        if (item.status === "siap_kirim") {
+          actionHtml = orBtn("Kirim DICOMROUTER", "btn-primary", "0");
+        } else if (item.status === "perlu_acsn" || item.status === "beda_acsn") {
+          actionHtml = orBtn("Update ACSN &amp; Kirim", "btn-primary", "1");
+        } else if (item.status === "ambigu" && (item.candidate_studies || []).length > 0) {
+          const opts = item.candidate_studies
+            .map((st) => {
+              const label = `${st.study_id.slice(0, 10)} | ACSN:${st.orthanc_acsn || "-"} | ${st.study_date || ""}`;
+              return `<option value="${esc(st.study_id)}" data-uid="${esc(st.study_uid || "")}">${esc(label)}</option>`;
+            })
+            .join("");
+          actionHtml = `<div style="display:flex;flex-direction:column;gap:4px;">
+            <select class="or-study-select" aria-label="Pilih study Orthanc">${opts}</select>
+            <button class="btn btn-sm or-ambigu-btn" type="button" data-acsn="${esc(item.target_acsn)}" data-nr="${esc(item.no_rawat)}">Update ACSN &amp; Kirim</button>
+          </div>`;
+        } else if (item.status === "terkirim" && item.study_id) {
+          actionHtml = orBtn("Kirim Ulang", "", "0");
+        }
+
+        return `<tr>
+          <td class="mono">${idx + 1}</td>
+          <td class="mono">${esc(item.tgl_permintaan)}<div class="hint">${esc(item.jam_permintaan)}</div></td>
+          <td class="mono">${esc(item.no_rawat)}<div class="hint">RM: ${esc(item.no_rkm_medis)}</div></td>
+          <td><strong>${esc(item.nm_pasien)}</strong><div class="hint">${esc(item.nm_perawatan)} (${esc(item.noorder)})</div></td>
+          <td class="mono">${esc(item.target_acsn)}</td>
+          <td>${orthancInfo}</td>
+          <td><span class="pill ${badgeCls}">${esc(badgeLabel)}</span><div class="hint">${esc(item.pesan)}</div></td>
+          <td>${actionHtml}</td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  function applyOrthancSnapshot(res) {
+    state.orthancLoadedOnce = true;
+    state.orthancItems = res.items || [];
+    const pill = document.getElementById("or-enabled-pill");
+    const hostPill = document.getElementById("or-host-pill");
+    const autoChk = document.getElementById("or-auto-acsn-chk");
+    if (pill) {
+      pill.textContent = res.enabled ? "Auto-Sync: Aktif" : "Auto-Sync: Nonaktif";
+      pill.className = res.enabled ? "pill pill-ok" : "pill pill-neutral";
+    }
+    if (hostPill) {
+      hostPill.textContent = res.url ? `Orthanc: ${res.url}:${res.port || 8042} -> ${res.modality || "DICOMROUTER"}` : "Orthanc: Belum diisi";
+    }
+    if (autoChk && !autoChk.dataset.userToggled) {
+      autoChk.checked = Boolean(res.auto_update_accession);
+    }
+    const s = res.summary || {};
+    document.getElementById("or-metric-total").textContent = s.total ?? 0;
+    document.getElementById("or-metric-sent").textContent = s.terkirim ?? 0;
+    document.getElementById("or-metric-action").textContent = (s.siap_kirim ?? 0) + (s.perlu_acsn ?? 0);
+    document.getElementById("or-metric-pending").textContent = (s.ambigu ?? 0) + (s.belum_orthanc ?? 0) + (s.gagal ?? 0);
+    renderOrthancRows();
+  }
+
+  async function loadOrthancCrosscheck() {
+    const btn = document.getElementById("or-load-btn");
+    const banner = document.getElementById("or-status-banner");
+    const t1 = orTgl1 ? orTgl1.value : t0;
+    const t2 = orTgl2 ? orTgl2.value : t0;
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api(`/api/orthanc/crosscheck?tanggal1=${encodeURIComponent(t1)}&tanggal2=${encodeURIComponent(t2)}`);
+      applyOrthancSnapshot(res);
+      const s = res.summary || {};
+      if (banner) {
+        banner.className = (res.errors || []).length > 0 ? "card banner error" : "card banner ok";
+        banner.textContent = res.configured
+          ? `Kroscek selesai: ${s.total || 0} order Khanza (${s.terkirim || 0} terkirim, ${s.siap_kirim || 0} siap kirim, ${s.perlu_acsn || 0} perlu ACSN, ${s.ambigu || 0} ambigu, ${s.belum_orthanc || 0} belum di Orthanc).`
+          : "URL Orthanc belum diisi di config.json — menampilkan data order Khanza saja.";
+      }
+    } catch (err) {
+      if (banner) {
+        banner.className = "card banner error";
+        banner.textContent = `Gagal kroscek Orthanc: ${err.message}`;
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function triggerOrthancAutoSync() {
+    const btn = document.getElementById("or-sync-btn");
+    const banner = document.getElementById("or-status-banner");
+    const t1 = orTgl1 ? orTgl1.value : t0;
+    const t2 = orTgl2 ? orTgl2.value : t0;
+    const autoAcsn = Boolean(document.getElementById("or-auto-acsn-chk")?.checked);
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api("/api/orthanc/auto-sync", {
+        method: "POST",
+        body: JSON.stringify({ tanggal1: t1, tanggal2: t2, auto_update_acsn: autoAcsn }),
+      });
+      applyOrthancSnapshot(res);
+      if (banner) {
+        banner.className = res.ok ? "card banner ok" : "card banner error";
+        banner.textContent = res.message || "Proses Orthanc selesai.";
+      }
+    } catch (err) {
+      if (banner) {
+        banner.className = "card banner error";
+        banner.textContent = `Gagal proses Orthanc: ${err.message}`;
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function runSingleOrthancAction(payload, btn) {
+    const banner = document.getElementById("or-status-banner");
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api("/api/orthanc/study-action", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      if (banner) {
+        banner.className = "card banner ok";
+        banner.textContent = `Sukses: ACSN ${res.accession || "-"} -> ${res.modality || "DICOMROUTER"} (Study ID: ${res.study_id}).`;
+      }
+      await loadOrthancCrosscheck();
+    } catch (err) {
+      if (banner) {
+        banner.className = "card banner error";
+        banner.textContent = `Gagal aksi Orthanc: ${err.message}`;
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  document.getElementById("or-auto-acsn-chk")?.addEventListener("change", (ev) => {
+    ev.currentTarget.dataset.userToggled = "1";
+  });
+  document.getElementById("or-load-btn")?.addEventListener("click", loadOrthancCrosscheck);
+  document.getElementById("or-sync-btn")?.addEventListener("click", triggerOrthancAutoSync);
+  document.getElementById("or-search")?.addEventListener("input", renderOrthancRows);
+  document.getElementById("or-status-filter")?.addEventListener("change", renderOrthancRows);
+  document.getElementById("or-tbody")?.addEventListener("click", async (ev) => {
+    const actionBtn = ev.target.closest(".or-action-btn");
+    if (actionBtn) {
+      await runSingleOrthancAction(
+        {
+          study_id: actionBtn.dataset.studyId || "",
+          study_uid: actionBtn.dataset.studyUid || "",
+          target_acsn: actionBtn.dataset.acsn || "",
+          no_rawat: actionBtn.dataset.nr || "",
+          update_acsn: actionBtn.dataset.update === "1",
+          send_dicom: true,
+        },
+        actionBtn
+      );
+      return;
+    }
+    const ambiguBtn = ev.target.closest(".or-ambigu-btn");
+    if (ambiguBtn) {
+      const sel = ambiguBtn.parentElement?.querySelector(".or-study-select");
+      const opt = sel?.selectedOptions?.[0];
+      if (!sel || !sel.value) return;
+      await runSingleOrthancAction(
+        {
+          study_id: sel.value,
+          study_uid: opt?.dataset?.uid || "",
+          target_acsn: ambiguBtn.dataset.acsn || "",
+          no_rawat: ambiguBtn.dataset.nr || "",
+          update_acsn: true,
+          send_dicom: true,
+        },
+        ambiguBtn
+      );
+    }
+  });
 
   // Boot
   initMotion();

@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 
 RUN addgroup --system --gid 1001 appgroup && \
     adduser --system --uid 1001 --ingroup appgroup appuser && \
-    install -d -o 1001 -g 1001 /app/data
+    install -d -o 1001 -g 1001 /app/data /app/worklists
 
 COPY --from=build --link --chown=1001:1001 /opt/venv /opt/venv
 COPY --link --chown=1001:1001 src /app/src

@@ -1465,6 +1465,44 @@ class SatuSehatRepository(MobileJknRepository):
         )
         return self._fetchall_safe(sql, scope_params, unavail, "periksa_radiologi")
 
+    def get_radiology_crosscheck_orders(
+        self,
+        tgl1: date,
+        tgl2: date,
+        *,
+        no_rawat: str | None = None,
+        unavailable: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch Khanza radiology orders & target AccessionNumber inputs for Orthanc crosscheck."""
+        unavail = unavailable if unavailable is not None else []
+        if no_rawat:
+            scope_sql, scope_params = self._scope_filter(
+                tgl1, tgl2, no_rawat, date_column="pr.tgl_permintaan"
+            )
+        else:
+            d1, d2 = tgl1.isoformat(), tgl2.isoformat()
+            scope_sql = (
+                "(pr.tgl_permintaan BETWEEN %s AND %s OR EXISTS ("
+                "SELECT 1 FROM periksa_radiologi px "
+                "WHERE px.no_rawat = pr.no_rawat AND px.kd_jenis_prw = ppr.kd_jenis_prw "
+                "AND px.tgl_periksa BETWEEN %s AND %s))"
+            )
+            scope_params = (d1, d2, d1, d2)
+        sql = (
+            "SELECT r.no_rawat, r.no_rkm_medis, p.nm_pasien, "
+            "pr.noorder, pr.tgl_permintaan, pr.jam_permintaan, "
+            "pr.tgl_sampel, pr.tgl_hasil, "
+            "ppr.kd_jenis_prw, jpr.nm_perawatan "
+            "FROM permintaan_radiologi pr "
+            "INNER JOIN reg_periksa r ON r.no_rawat = pr.no_rawat "
+            "INNER JOIN pasien p ON p.no_rkm_medis = r.no_rkm_medis "
+            "INNER JOIN permintaan_pemeriksaan_radiologi ppr ON ppr.noorder = pr.noorder "
+            "INNER JOIN jns_perawatan_radiologi jpr ON jpr.kd_jenis_prw = ppr.kd_jenis_prw "
+            f"WHERE {scope_sql} "
+            "ORDER BY pr.tgl_permintaan DESC, pr.jam_permintaan DESC, pr.noorder DESC, ppr.kd_jenis_prw ASC"
+        )
+        return self._fetchall_safe(sql, scope_params, unavail, "permintaan_radiologi")
+
     # --- Overview / Dashboard Counters ---
 
     def get_resource_status_summary(
