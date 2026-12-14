@@ -152,7 +152,7 @@ def decrypt_response(encrypted_data: str, cons_id: str, secret_key: str, utc: st
     key = digest
     iv = digest[:16]
 
-    cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
+    cipher = Cipher(algorithms.AES(key), modes.CBC(iv))  # NOSONAR - BPJS Kesehatan API mandates AES-256-CBC decryption
     decryptor = cipher.decryptor()
     padded_plaintext = decryptor.update(base64.b64decode(encrypted_data)) + decryptor.finalize()
 

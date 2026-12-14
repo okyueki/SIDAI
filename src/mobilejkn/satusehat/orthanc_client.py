@@ -4,14 +4,38 @@ from __future__ import annotations
 
 from contextlib import suppress
 from datetime import date
+import re
 import threading
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import requests
 import urllib3
 
 from mobilejkn.config import OrthancConfig
+
+_ORTHANC_STUDY_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+_ORTHANC_MODALITY_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _validate_study_id(study_id: str) -> str:
+    """Ensure an Orthanc Study ID is a single safe path segment."""
+    clean_id = study_id.strip()
+    if not clean_id:
+        raise ValueError("Study ID Orthanc kosong.")
+    if not _ORTHANC_STUDY_ID_RE.fullmatch(clean_id):
+        raise ValueError("Study ID Orthanc tidak valid.")
+    return clean_id
+
+
+def _validate_modality(modality: str) -> str:
+    """Ensure an Orthanc modality name is a single safe path segment."""
+    clean_mod = modality.strip()
+    if not clean_mod:
+        raise ValueError("Modality Orthanc kosong.")
+    if ".." in clean_mod or not _ORTHANC_MODALITY_RE.fullmatch(clean_mod):
+        raise ValueError("Modality Orthanc tidak valid.")
+    return clean_mod
 
 
 def _build_orthanc_base_url(raw_url: str, port: int) -> str:
@@ -128,18 +152,17 @@ class OrthancClient:
         base = self.base_url()
         if not base:
             raise ValueError("URL Orthanc belum diisi.")
-        clean_id = study_id.strip()
+        clean_id = _validate_study_id(study_id)
         clean_acc = accession_number.strip()
-        if not clean_id:
-            raise ValueError("Study ID Orthanc kosong.")
         if not clean_acc:
             raise ValueError("Accession Number tidak boleh kosong.")
         payload = {
             "Replace": {"AccessionNumber": clean_acc},
             "KeepSource": False,
         }
+        safe_id = quote(clean_id, safe="")
         resp = self._get_session().post(
-            f"{base}/studies/{clean_id}/modify",
+            f"{base}/studies/{safe_id}/modify",
             json=payload,
             auth=self._auth(),
             timeout=self._config.timeout_seconds,
@@ -161,12 +184,11 @@ class OrthancClient:
         base = self.base_url()
         if not base:
             raise ValueError("URL Orthanc belum diisi.")
-        clean_id = study_id.strip()
-        if not clean_id:
-            raise ValueError("Study ID Orthanc kosong.")
-        target_modality = (modality or self.modality).strip()
+        clean_id = _validate_study_id(study_id)
+        target_modality = _validate_modality(modality or self.modality)
+        safe_modality = quote(target_modality, safe="")
         resp = self._get_session().post(
-            f"{base}/modalities/{target_modality}/store",
+            f"{base}/modalities/{safe_modality}/store",
             json=[clean_id],
             auth=self._auth(),
             timeout=self._config.timeout_seconds,

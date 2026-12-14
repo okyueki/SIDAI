@@ -9,7 +9,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 RUN --mount=type=bind,source=requirements.txt,target=requirements.txt \
     --mount=type=cache,target=/root/.cache/pip \
-    pip install --no-compile -r requirements.txt
+    pip install --no-compile --only-binary :all: --require-hashes --no-deps -r requirements.txt
 
 # --- Runtime stage ---
 FROM python:3.12-slim AS runtime

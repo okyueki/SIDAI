@@ -121,24 +121,24 @@
     if (scroller) scroller.scrollTop = 0;
     if (key === "monitor") renderLogs();
     if (key === "data" && !state.queuesLoadedOnce) {
-      loadQueues();
+      void loadQueues();
     }
     if (key === "aplicares" && !state.aplicaresLoadedOnce) {
-      loadAplicaresRooms();
+      void loadAplicaresRooms();
     }
     if (key === "satusehat") {
-      if (!state.satusehatLoadedOnce) loadSatuSehatSummary();
+      if (!state.satusehatLoadedOnce) void loadSatuSehatSummary();
       if (state.activeSsTab === "logs") renderSatuSehatLogs();
     }
     if (key === "mwl" && !state.mwlLoadedOnce) {
-      loadMwlStatus();
+      void loadMwlStatus();
     }
     if (key === "orthanc") {
-      if (!state.orthancLoadedOnce) loadOrthancCrosscheck();
+      if (!state.orthancLoadedOnce) void loadOrthancCrosscheck();
       renderOrthancLogs();
     }
     if (key === "diagnostics") {
-      loadPublicConfig();
+      void loadPublicConfig();
     }
     refreshScrollTriggers();
   });
@@ -176,7 +176,7 @@
     const d = todayIso();
     monTgl1.value = d;
     monTgl2.value = d;
-    pushDateRange();
+    void pushDateRange();
   });
 
   document.getElementById("mon-run-btn").addEventListener("click", async () => {
@@ -321,9 +321,9 @@
       }
     }
     if (prevSsSyncing && !state.isSatuSehatSyncing && state.satusehatLoadedOnce) {
-      loadSatuSehatSummary();
-      if (state.ssVisitsLoadedOnce) loadSatuSehatVisits();
-      if (state.ssTracesLoadedOnce) loadSatuSehatTraces();
+      void loadSatuSehatSummary();
+      if (state.ssVisitsLoadedOnce) void loadSatuSehatVisits();
+      if (state.ssTracesLoadedOnce) void loadSatuSehatTraces();
     }
 
     const envPill = document.getElementById("pill-env");
@@ -486,7 +486,7 @@
 
   function populateDropdowns() {
     const all = [...state.queues.checkin, ...state.queues.onsite];
-    const polis = [...new Set(all.map((r) => String(r.nm_poli || "").trim()).filter(Boolean))].sort();
+    const polis = [...new Set(all.map((r) => String(r.nm_poli || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     fillSelect(document.getElementById("data-poli-filter"), polis, "Semua Poli");
     refreshDokterOptions();
   }
@@ -501,7 +501,7 @@
           .map((r) => String(r.nm_dokter || "").trim())
           .filter(Boolean)
       ),
-    ].sort();
+    ].sort((a, b) => a.localeCompare(b));
     fillSelect(document.getElementById("data-dokter-filter"), doks, "Semua Dokter");
   }
 
@@ -556,7 +556,7 @@
       });
       tr.addEventListener("dblclick", () => {
         state.selectedRow = row;
-        inspectSelectedRow();
+        void inspectSelectedRow();
       });
       frag.appendChild(tr);
     }
@@ -928,7 +928,10 @@
         ]);
       }
       if (cfg.orthanc) {
-        const rawOrthancUrl = String(cfg.orthanc.url || "").trim().replace(/\/+$/, "");
+        let rawOrthancUrl = String(cfg.orthanc.url || "").trim();
+        while (rawOrthancUrl.endsWith("/")) {
+          rawOrthancUrl = rawOrthancUrl.slice(0, -1);
+        }
         const orthancAddr = rawOrthancUrl
           ? (/:\d+$/.test(rawOrthancUrl) ? rawOrthancUrl : `${rawOrthancUrl}:${cfg.orthanc.port}`)
           : "Kosong";
@@ -1623,9 +1626,9 @@
         res.message || "",
         res.traces || []
       );
-      loadSatuSehatSummary();
-      if (state.ssVisitsLoadedOnce) loadSatuSehatVisits();
-      if (state.ssTracesLoadedOnce) loadSatuSehatTraces();
+      void loadSatuSehatSummary();
+      if (state.ssVisitsLoadedOnce) void loadSatuSehatVisits();
+      if (state.ssTracesLoadedOnce) void loadSatuSehatTraces();
     } catch (err) {
       if (banner) {
         banner.className = "card banner error";
@@ -1663,8 +1666,8 @@
     document.querySelectorAll(".ss-panel").forEach((p) => p.classList.add("hidden"));
     const target = document.getElementById(`ss-panel-${tabName}`);
     if (target) target.classList.remove("hidden");
-    if (tabName === "visits" && !state.ssVisitsLoadedOnce) loadSatuSehatVisits();
-    if (tabName === "traces") loadSatuSehatTraces();
+    if (tabName === "visits" && !state.ssVisitsLoadedOnce) void loadSatuSehatVisits();
+    if (tabName === "traces") void loadSatuSehatTraces();
     if (tabName === "logs") renderSatuSehatLogs();
     refreshScrollTriggers();
   }
@@ -1679,12 +1682,12 @@
   document.getElementById("ss-traces-load-btn")?.addEventListener("click", loadSatuSehatTraces);
   document.getElementById("ss-manual-send-nr-btn")?.addEventListener("click", (ev) => {
     const input = document.getElementById("ss-manual-nr");
-    sendSingleSatuSehatVisit(input?.value || "", ev.currentTarget);
+    void sendSingleSatuSehatVisit(input?.value || "", ev.currentTarget);
   });
   document.getElementById("ss-manual-nr")?.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {
       ev.preventDefault();
-      sendSingleSatuSehatVisit(ev.currentTarget.value, document.getElementById("ss-manual-send-nr-btn"));
+      void sendSingleSatuSehatVisit(ev.currentTarget.value, document.getElementById("ss-manual-send-nr-btn"));
     }
   });
   document.getElementById("ss-visits-tbody")?.addEventListener("click", async (ev) => {
@@ -1789,8 +1792,8 @@
         banner.textContent = `Ringkasan Satu Sehat ${res.tanggal1}..${res.tanggal2}: ${totals.sent ?? 0} terkirim, ${totals.pending ?? 0} pending. [${modeTxt}]`;
       }
       renderSatuSehatLogs();
-      if (state.ssVisitsLoadedOnce) loadSatuSehatVisits();
-      if (state.ssTracesLoadedOnce) loadSatuSehatTraces();
+      if (state.ssVisitsLoadedOnce) void loadSatuSehatVisits();
+      if (state.ssTracesLoadedOnce) void loadSatuSehatTraces();
       refreshScrollTriggers();
     } catch (err) {
       banner.className = "card banner error";
