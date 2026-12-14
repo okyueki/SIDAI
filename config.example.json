@@ -66,6 +66,13 @@
     "interval_minutes": 2,
     "lookback_days": 1
   },
+  "db_sync": {
+    "enabled": false,
+    "allow_write": false,
+    "safe_mode": true,
+    "allowed_db_hosts": "",
+    "backup_timeout_seconds": 3600
+  },
   "sync": {
     "interval_minutes": 5,
     "trigger_second": 1,

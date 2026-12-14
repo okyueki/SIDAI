@@ -137,6 +137,9 @@
       if (!state.orthancLoadedOnce) void loadOrthancCrosscheck();
       renderOrthancLogs();
     }
+    if (key === "dbsync" && typeof window.initDbSyncPage === "function") {
+      void window.initDbSyncPage();
+    }
     if (key === "diagnostics") {
       void loadPublicConfig();
     }
@@ -954,6 +957,15 @@
           ["Interval", `${cfg.mwl.interval_minutes} menit (H-${cfg.mwl.lookback_days})`],
         ]);
       }
+      if (cfg.db_sync) {
+        fill("cfg-dbsync-list", [
+          ["Status Fitur", cfg.db_sync.enabled ? "Aktif" : "Nonaktif"],
+          ["Izin Tulis", cfg.db_sync.allow_write ? "Aktif" : "Baca Saja"],
+          ["Mode Aman", cfg.db_sync.safe_mode ? "Aktif (Dipaksa)" : "Opsional"],
+          ["Allowed DB Hosts", cfg.db_sync.allowed_db_hosts || "Semua host valid"],
+          ["Backup Timeout", `${cfg.db_sync.backup_timeout_seconds} detik`],
+        ]);
+      }
       fill("cfg-sync-list", [
         ["Interval Sync", `${cfg.sync.interval_minutes} menit`],
         ["Detik Trigger", `${cfg.sync.trigger_second}`],
@@ -983,12 +995,16 @@
     }
   }
 
-  document.getElementById("diag-db-btn").addEventListener("click", () => runDiag("/api/diagnostics/db", "koneksi database"));
-  document.getElementById("diag-bpjs-btn").addEventListener("click", () => runDiag("/api/diagnostics/bpjs", "koneksi BPJS"));
-  document.getElementById("diag-aplicares-btn").addEventListener("click", () => runDiag("/api/diagnostics/aplicares", "koneksi Aplicares"));
-  document.getElementById("diag-satusehat-btn").addEventListener("click", () => runDiag("/api/diagnostics/satusehat", "koneksi Satu Sehat"));
-  document.getElementById("diag-orthanc-btn").addEventListener("click", () => runDiag("/api/diagnostics/orthanc", "koneksi Orthanc"));
-  document.getElementById("diag-mapping-btn").addEventListener("click", () => runDiag("/api/diagnostics/mapping", "mapping DB"));
+  for (const [btnId, endpoint, label] of [
+    ["diag-db-btn", "/api/diagnostics/db", "koneksi database"],
+    ["diag-bpjs-btn", "/api/diagnostics/bpjs", "koneksi BPJS"],
+    ["diag-aplicares-btn", "/api/diagnostics/aplicares", "koneksi Aplicares"],
+    ["diag-satusehat-btn", "/api/diagnostics/satusehat", "koneksi Satu Sehat"],
+    ["diag-orthanc-btn", "/api/diagnostics/orthanc", "koneksi Orthanc"],
+    ["diag-mapping-btn", "/api/diagnostics/mapping", "mapping DB"],
+  ]) {
+    document.getElementById(btnId).addEventListener("click", () => runDiag(endpoint, label));
+  }
 
   // Server BPJS Panels (Dashboard, Pendaftaran, Jadwal HFIS)
   const dashMode = document.getElementById("dash-mode");

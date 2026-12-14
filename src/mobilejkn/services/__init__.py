@@ -1,6 +1,5 @@
 """Service-layer day mapping, task calculation, and sync engine orchestrator."""
 
-from mobilejkn.services.day_mapper import indonesian_day_name
 from mobilejkn.services.service_detector import (
     DetectedServiceEvent,
     ServiceTimelineReport,
@@ -18,6 +17,7 @@ from mobilejkn.services.task_calculator import (
     compute_onsite_task2_time,
     extract_no_rawat_digit14,
     format_mysql_datetime,
+    indonesian_day_name,
     parse_mysql_datetime,
     to_epoch_millis,
 )

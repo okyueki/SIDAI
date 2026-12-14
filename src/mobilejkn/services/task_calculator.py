@@ -230,6 +230,14 @@ def build_non_jkn_antrean_payload(
     }
 
 
+_WEEKDAY_TO_INDONESIAN = ("SENIN", "SELASA", "RABU", "KAMIS", "JUMAT", "SABTU", "AKHAD")
+
+
+def indonesian_day_name(dt: datetime) -> str:
+    """Return the uppercase Indonesian day name used in Khanza jadwal (Sunday = AKHAD)."""
+    return _WEEKDAY_TO_INDONESIAN[dt.weekday()]
+
+
 def build_farmasi_payload(
     kodebooking: str,
     noresep: str,

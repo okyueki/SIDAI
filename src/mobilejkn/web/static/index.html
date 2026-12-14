@@ -13,6 +13,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
   <script defer src="/app.js?v=0.4.0"></script>
+  <script defer src="/dbsync.js?v=0.1.0"></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Lewati ke konten utama</a>
@@ -63,8 +64,12 @@
           <span class="nav-index">07</span>
           <span>Orthanc &amp; DICOM Router</span>
         </button>
-        <button class="nav-btn" data-page="diagnostics">
+        <button class="nav-btn" data-page="dbsync">
           <span class="nav-index">08</span>
+          <span>DB Sync &amp; Backup</span>
+        </button>
+        <button class="nav-btn" data-page="diagnostics">
+          <span class="nav-index">09</span>
           <span>Diagnostik &amp; Config</span>
         </button>
       </nav>
@@ -416,6 +421,10 @@
               <div class="card section-box">
                 <h3>Modality Worklist (Orthanc MWL)</h3>
                 <dl id="cfg-mwl-list" class="kv-list"></dl>
+              </div>
+              <div class="card section-box">
+                <h3>DB Sync &amp; Backup</h3>
+                <dl id="cfg-dbsync-list" class="kv-list"></dl>
               </div>
               <div class="card section-box">
                 <h3>Jadwal Sinkronisasi &amp; Log</h3>
@@ -783,6 +792,205 @@
               <div id="or-log-viewer" class="log-viewer" role="log" aria-live="polite" style="max-height: 220px;"></div>
             </div>
           </section>
+
+          <!-- DB SYNC & BACKUP PAGE -->
+          <section id="page-dbsync" class="page" aria-label="DB Sync dan Backup">
+            <div class="card toolbar">
+              <span id="dbs-enabled-pill" class="pill pill-neutral">DB Sync: Nonaktif</span>
+              <span id="dbs-mode-pill" class="pill pill-neutral">Mode Baca Saja</span>
+              <span id="dbs-dump-pill" class="pill pill-neutral mono">Backup: -</span>
+              <div class="spacer"></div>
+              <label class="inline-check">
+                <input type="checkbox" id="dbs-bak-structure-chk"> Struktur saja
+              </label>
+              <button id="dbs-bak-src-btn" class="btn" type="button">Backup Source (.sql)</button>
+              <button id="dbs-bak-tgt-btn" class="btn" type="button">Backup Target (.sql)</button>
+              <button id="dbs-compare-btn" class="btn btn-primary" type="button">Bandingkan Skema</button>
+            </div>
+
+            <div id="dbs-status-banner" class="card banner">
+              Isi koneksi Source (acuan) dan Target (tujuan), lalu muat daftar database.
+            </div>
+
+            <div class="diag-grid">
+              <div class="card section-box">
+                <h3>Koneksi Source (Acuan)</h3>
+                <div class="form-grid">
+                  <div class="form-field-row">
+                    <div class="form-field">
+                      <label for="dbs-src-host">Host</label>
+                      <input type="text" id="dbs-src-host" placeholder="127.0.0.1">
+                    </div>
+                    <div class="form-field">
+                      <label for="dbs-src-port">Port</label>
+                      <input type="number" id="dbs-src-port" value="3306" min="1" max="65535">
+                    </div>
+                  </div>
+                  <div class="form-field-row">
+                    <div class="form-field">
+                      <label for="dbs-src-user">User</label>
+                      <input type="text" id="dbs-src-user" placeholder="root">
+                    </div>
+                    <div class="form-field">
+                      <label for="dbs-src-pass">Password</label>
+                      <input type="password" id="dbs-src-pass" autocomplete="off">
+                    </div>
+                  </div>
+                  <div class="form-field-row">
+                    <div class="form-field grow">
+                      <label for="dbs-src-db">Database Source</label>
+                      <select id="dbs-src-db">
+                        <option value="">-- Muat daftar DB --</option>
+                      </select>
+                    </div>
+                    <div class="form-field" style="align-self: end;">
+                      <button id="dbs-src-load-btn" class="btn" type="button">Muat DB</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card section-box">
+                <h3>Koneksi Target (Tujuan)</h3>
+                <div class="form-grid">
+                  <div class="form-field-row">
+                    <div class="form-field">
+                      <label for="dbs-tgt-host">Host</label>
+                      <input type="text" id="dbs-tgt-host" placeholder="127.0.0.1">
+                    </div>
+                    <div class="form-field">
+                      <label for="dbs-tgt-port">Port</label>
+                      <input type="number" id="dbs-tgt-port" value="3306" min="1" max="65535">
+                    </div>
+                  </div>
+                  <div class="form-field-row">
+                    <div class="form-field">
+                      <label for="dbs-tgt-user">User</label>
+                      <input type="text" id="dbs-tgt-user" placeholder="root">
+                    </div>
+                    <div class="form-field">
+                      <label for="dbs-tgt-pass">Password</label>
+                      <input type="password" id="dbs-tgt-pass" autocomplete="off">
+                    </div>
+                  </div>
+                  <div class="form-field-row">
+                    <div class="form-field grow">
+                      <label for="dbs-tgt-db">Database Target</label>
+                      <select id="dbs-tgt-db">
+                        <option value="">-- Muat daftar DB --</option>
+                      </select>
+                    </div>
+                    <div class="form-field" style="align-self: end;">
+                      <button id="dbs-tgt-load-btn" class="btn" type="button">Muat DB</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="metrics-grid" role="group" aria-label="Ringkasan perbandingan skema">
+              <div class="metric-card metric-warn">
+                <span class="metric-title">Belum di Target</span>
+                <span id="dbs-metric-missing" class="metric-value mono">0</span>
+                <span class="metric-sub">Tabel baru di Source</span>
+              </div>
+              <div class="metric-card metric-err">
+                <span class="metric-title">Struktur Berbeda</span>
+                <span id="dbs-metric-diff" class="metric-value mono">0</span>
+                <span class="metric-sub">Kolom, index, FK, atau metadata</span>
+              </div>
+              <div class="metric-card">
+                <span class="metric-title">Hanya di Target</span>
+                <span id="dbs-metric-target-only" class="metric-value mono">0</span>
+                <span class="metric-sub">Tidak ada di Source</span>
+              </div>
+              <div class="metric-card metric-ok">
+                <span class="metric-title">Identik</span>
+                <span id="dbs-metric-identical" class="metric-value mono">0</span>
+                <span class="metric-sub">Struktur sama persis</span>
+              </div>
+            </div>
+
+            <div class="tabs-shell">
+              <div class="tabs" role="tablist" aria-label="Kategori hasil DB Sync">
+                <button class="tab-btn dbs-subtab-btn active" role="tab" aria-selected="true" data-dbs-tab="diff" type="button">Struktur Berbeda</button>
+                <button class="tab-btn dbs-subtab-btn" role="tab" aria-selected="false" data-dbs-tab="missing" type="button">Belum di Target</button>
+                <button class="tab-btn dbs-subtab-btn" role="tab" aria-selected="false" data-dbs-tab="only_target" type="button">Hanya di Target</button>
+                <button class="tab-btn dbs-subtab-btn" role="tab" aria-selected="false" data-dbs-tab="identical" type="button">Identik</button>
+                <button class="tab-btn dbs-subtab-btn" role="tab" aria-selected="false" data-dbs-tab="views" type="button">View</button>
+                <button class="tab-btn dbs-subtab-btn" role="tab" aria-selected="false" data-dbs-tab="statements" type="button">Terapkan DDL</button>
+                <button class="tab-btn dbs-subtab-btn" role="tab" aria-selected="false" data-dbs-tab="data" type="button">Sinkron Data</button>
+              </div>
+
+              <div class="filter-row">
+                <input type="search" id="dbs-search" class="grow" aria-label="Cari tabel DB Sync" placeholder="Filter nama tabel...">
+              </div>
+
+              <div id="dbs-main-table-wrap" class="card table-wrap">
+                <table>
+                  <thead id="dbs-thead">
+                    <tr>
+                      <th scope="col">Tabel</th>
+                      <th scope="col">Ringkasan</th>
+                      <th scope="col">Detail</th>
+                      <th scope="col">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dbs-tbody"></tbody>
+                </table>
+              </div>
+
+              <div id="dbs-statements-box" class="card hidden">
+                <div class="toolbar-inline">
+                  <label for="dbs-direction-sel">Arah:</label>
+                  <select id="dbs-direction-sel">
+                    <option value="source_to_target">Source -&gt; Target</option>
+                    <option value="target_to_source">Target -&gt; Source</option>
+                  </select>
+                  <input type="text" id="dbs-confirm-db" placeholder="Ketik nama DB tujuan untuk konfirmasi">
+                  <div class="spacer"></div>
+                  <button id="dbs-exec-ddl-btn" class="btn btn-primary" type="button">Terapkan DDL Terpilih</button>
+                </div>
+                <div class="table-wrap small-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">Pilih</th>
+                        <th scope="col">Tabel</th>
+                        <th scope="col">Jenis</th>
+                        <th scope="col">SQL Statement</th>
+                      </tr>
+                    </thead>
+                    <tbody id="dbs-statements-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div id="dbs-data-box" class="card hidden">
+                <div class="toolbar-inline">
+                  <button id="dbs-data-load-btn" class="btn" type="button">Muat Ringkasan Data</button>
+                  <label class="inline-check">
+                    <input type="checkbox" id="dbs-data-exact-chk"> Hitung COUNT(*) persis
+                  </label>
+                  <input type="text" id="dbs-data-confirm-db" placeholder="Ketik nama DB Target untuk Sync INSERT">
+                </div>
+                <div class="table-wrap small-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">Tabel</th>
+                        <th scope="col">Baris Source</th>
+                        <th scope="col">Baris Target</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody id="dbs-data-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
       </main>
 
@@ -939,6 +1147,22 @@
       <div class="modal-footer">
         <div class="spacer"></div>
         <button id="ss-json-close-btn" class="btn" type="button">Tutup</button>
+      </div>
+    </div>
+  </div>
+  <div id="dbs-detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dbs-detail-title">
+    <div class="modal-dialog card">
+      <div class="modal-header">
+        <h3 id="dbs-detail-title">Detail SQL DB Sync</h3>
+        <button id="dbs-detail-close-top" class="btn btn-sm" type="button" aria-label="Tutup">×</button>
+      </div>
+      <div class="modal-body">
+        <p id="dbs-detail-summary" class="hint"></p>
+        <pre id="dbs-detail-sql" class="diag-box"></pre>
+      </div>
+      <div class="modal-footer">
+        <div class="spacer"></div>
+        <button id="dbs-detail-close-btn" class="btn" type="button">Tutup</button>
       </div>
     </div>
   </div>

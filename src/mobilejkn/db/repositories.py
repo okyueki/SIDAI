@@ -5,20 +5,19 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime
+from itertools import batched
 from typing import Any
 
 import pymysql
 
-from mobilejkn.services.day_mapper import indonesian_day_name
+from mobilejkn.services.task_calculator import indonesian_day_name
 
 from .connection import DatabaseManager
 
 
-def _chunked(items: list[str], size: int = 500) -> Iterator[list[str]]:
-    """Yield deduplicated non-empty strings in bounded chunks for SQL IN (...) queries."""
-    unique = list(dict.fromkeys(items))
-    for i in range(0, len(unique), size):
-        yield unique[i : i + size]
+def _chunked(items: list[str], size: int = 500) -> Iterator[tuple[str, ...]]:
+    """Yield deduplicated strings in bounded chunks for SQL IN (...) queries."""
+    return batched(dict.fromkeys(items), size)
 
 
 def _clean_datetime_str(value: Any) -> str | None:

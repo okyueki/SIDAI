@@ -29,7 +29,6 @@ from mobilejkn.services.aplicares_sync import (
     merge_aplicares_cross_check,
     resolve_aplicares_ppk,
 )
-from mobilejkn.services.day_mapper import indonesian_day_name
 from mobilejkn.services.queue_queries import fetch_queue_tables, resolve_sync_note
 from mobilejkn.services.service_detector import (
     analyze_service_timeline,
@@ -37,7 +36,8 @@ from mobilejkn.services.service_detector import (
     validate_manual_task_selection,
 )
 from mobilejkn.services.sync_engine import MobileJknSyncEngine, SyncEvent
-from mobilejkn.services.task_calculator import _normalize_time_str
+from mobilejkn.services.task_calculator import _normalize_time_str, indonesian_day_name
+from mobilejkn.web.dbsync_routes import dbsync_router
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -408,26 +408,6 @@ def get_public_config(runner: RunnerDep) -> dict[str, Any]:
     return sanitize_config_for_display(runner.config)
 
 
-@router.get("/api/diagnostics/db")
-def diag_db(runner: RunnerDep) -> dict[str, Any]:
-    try:
-        with _db_scope(runner.config) as (db, _repo):
-            ok, msg = db.test_connection()
-    except Exception as exc:
-        ok, msg = False, str(exc)
-    return {"ok": ok, "message": msg, "detail": ""}
-
-
-@router.get("/api/diagnostics/bpjs")
-def diag_bpjs(runner: RunnerDep) -> dict[str, Any]:
-    try:
-        with closing(MobileJknClient(runner.config.bpjs)) as client:
-            ok, msg = client.test_connection()
-    except Exception as exc:
-        ok, msg = False, str(exc)
-    return {"ok": ok, "message": msg, "detail": ""}
-
-
 @router.get("/api/diagnostics/mapping")
 def diag_mapping(runner: RunnerDep) -> dict[str, Any]:
     try:
@@ -441,30 +421,22 @@ def diag_mapping(runner: RunnerDep) -> dict[str, Any]:
         return {"ok": False, "message": str(exc), "detail": ""}
 
 
-@router.get("/api/diagnostics/aplicares")
-def diag_aplicares(runner: RunnerDep) -> dict[str, Any]:
+@router.get("/api/diagnostics/{target}")
+def diag_client(
+    target: Literal["db", "bpjs", "aplicares", "satusehat", "orthanc"],
+    runner: RunnerDep,
+) -> dict[str, Any]:
+    cfg = runner.config
+    factories: dict[str, tuple[type[Any], Any]] = {
+        "db": (DatabaseManager, cfg.database),
+        "bpjs": (MobileJknClient, cfg.bpjs),
+        "aplicares": (AplicaresClient, cfg.aplicares),
+        "satusehat": (SatuSehatClient, cfg.satusehat),
+        "orthanc": (OrthancClient, cfg.orthanc),
+    }
+    cls, section_cfg = factories[target]
     try:
-        with closing(AplicaresClient(runner.config.aplicares)) as client:
-            ok, msg = client.test_connection()
-    except Exception as exc:
-        ok, msg = False, str(exc)
-    return {"ok": ok, "message": msg, "detail": ""}
-
-
-@router.get("/api/diagnostics/satusehat")
-def diag_satusehat(runner: RunnerDep) -> dict[str, Any]:
-    try:
-        with closing(SatuSehatClient(runner.config.satusehat)) as client:
-            ok, msg = client.test_connection()
-    except Exception as exc:
-        ok, msg = False, str(exc)
-    return {"ok": ok, "message": msg, "detail": ""}
-
-
-@router.get("/api/diagnostics/orthanc")
-def diag_orthanc(runner: RunnerDep) -> dict[str, Any]:
-    try:
-        with closing(OrthancClient(runner.config.orthanc)) as client:
+        with closing(cls(section_cfg)) as client:
             ok, msg = client.test_connection()
     except Exception as exc:
         ok, msg = False, str(exc)
@@ -1173,6 +1145,7 @@ def create_app(
     fastapi_app = FastAPI(title="Khanza HMS - Service Mobile JKN", version="0.2.0", lifespan=lifespan)
     fastapi_app.state.runner = sync_runner
     fastapi_app.include_router(router)
+    fastapi_app.include_router(dbsync_router)
     fastapi_app.frontend("/", directory=str(_STATIC_DIR), check_dir=False)
     return fastapi_app
 

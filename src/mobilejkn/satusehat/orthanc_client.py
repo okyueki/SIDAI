@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from contextlib import suppress
 from datetime import date
 import re
-import threading
 from typing import Any
 from urllib.parse import quote, urlsplit, urlunsplit
 
@@ -13,29 +11,26 @@ import requests
 import urllib3
 
 from mobilejkn.config import OrthancConfig
+from mobilejkn.satusehat.client import ThreadLocalSessionMixin
 
 _ORTHANC_STUDY_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _ORTHANC_MODALITY_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 
-def _validate_study_id(study_id: str) -> str:
-    """Ensure an Orthanc Study ID is a single safe path segment."""
-    clean_id = study_id.strip()
-    if not clean_id:
-        raise ValueError("Study ID Orthanc kosong.")
-    if not _ORTHANC_STUDY_ID_RE.fullmatch(clean_id):
-        raise ValueError("Study ID Orthanc tidak valid.")
-    return clean_id
-
-
-def _validate_modality(modality: str) -> str:
-    """Ensure an Orthanc modality name is a single safe path segment."""
-    clean_mod = modality.strip()
-    if not clean_mod:
-        raise ValueError("Modality Orthanc kosong.")
-    if ".." in clean_mod or not _ORTHANC_MODALITY_RE.fullmatch(clean_mod):
-        raise ValueError("Modality Orthanc tidak valid.")
-    return clean_mod
+def _validate_segment(
+    value: str,
+    label: str,
+    pattern: re.Pattern[str],
+    *,
+    reject_dotdot: bool = False,
+) -> str:
+    """Ensure an Orthanc URL path segment is non-empty and free of traversal chars."""
+    clean = value.strip()
+    if not clean:
+        raise ValueError(f"{label} kosong.")
+    if (reject_dotdot and ".." in clean) or not pattern.fullmatch(clean):
+        raise ValueError(f"{label} tidak valid.")
+    return clean
 
 
 def _build_orthanc_base_url(raw_url: str, port: int) -> str:
@@ -52,7 +47,7 @@ def _build_orthanc_base_url(raw_url: str, port: int) -> str:
     return urlunsplit((parsed.scheme, netloc, parsed.path.rstrip("/"), "", ""))
 
 
-class OrthancClient:
+class OrthancClient(ThreadLocalSessionMixin):
     """Thread-safe Orthanc PACS REST client matching Khanza's ApiOrthanc behavior."""
 
     def __init__(
@@ -61,10 +56,7 @@ class OrthancClient:
         session: requests.Session | None = None,
     ) -> None:
         self._config = config
-        self._injected_session = session
-        self._thread_local = threading.local()
-        self._owned_sessions: list[requests.Session] = []
-        self._sessions_lock = threading.Lock()
+        self._init_session_pool(session)
         if not config.verify_ssl:
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -89,38 +81,12 @@ class OrthancClient:
     def base_url(self) -> str:
         return _build_orthanc_base_url(self._config.url, self._config.port)
 
-    def _get_session(self) -> requests.Session:
-        if self._injected_session is not None:
-            return self._injected_session
-        sess = getattr(self._thread_local, "session", None)
-        if sess is None:
-            sess = requests.Session()
-            self._thread_local.session = sess
-            with self._sessions_lock:
-                self._owned_sessions.append(sess)
-        return sess
-
     def _auth(self) -> tuple[str, str] | None:
         user = self._config.username.strip()
         password = self._config.password
         if user or password:
             return (user, password)
         return None
-
-    def close(self) -> None:
-        """Close underlying HTTP sessions cleanly."""
-        if self._injected_session is not None:
-            close_fn = getattr(self._injected_session, "close", None)
-            if callable(close_fn):
-                with suppress(Exception):
-                    close_fn()
-            return
-        with self._sessions_lock:
-            sessions = list(self._owned_sessions)
-            self._owned_sessions.clear()
-        for sess in sessions:
-            with suppress(Exception):
-                sess.close()
 
     def find_studies(
         self, patient_id: str | None, tgl1: date, tgl2: date
@@ -152,7 +118,7 @@ class OrthancClient:
         base = self.base_url()
         if not base:
             raise ValueError("URL Orthanc belum diisi.")
-        clean_id = _validate_study_id(study_id)
+        clean_id = _validate_segment(study_id, "Study ID Orthanc", _ORTHANC_STUDY_ID_RE)
         clean_acc = accession_number.strip()
         if not clean_acc:
             raise ValueError("Accession Number tidak boleh kosong.")
@@ -184,8 +150,13 @@ class OrthancClient:
         base = self.base_url()
         if not base:
             raise ValueError("URL Orthanc belum diisi.")
-        clean_id = _validate_study_id(study_id)
-        target_modality = _validate_modality(modality or self.modality)
+        clean_id = _validate_segment(study_id, "Study ID Orthanc", _ORTHANC_STUDY_ID_RE)
+        target_modality = _validate_segment(
+            modality or self.modality,
+            "Modality Orthanc",
+            _ORTHANC_MODALITY_RE,
+            reject_dotdot=True,
+        )
         safe_modality = quote(target_modality, safe="")
         resp = self._get_session().post(
             f"{base}/modalities/{safe_modality}/store",

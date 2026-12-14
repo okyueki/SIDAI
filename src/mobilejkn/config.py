@@ -120,6 +120,17 @@ class MwlConfig:
 
 
 @dataclass
+class DbSyncConfig:
+    """Optional DB structure/data sync and SQL backup tool settings."""
+
+    enabled: bool = False
+    allow_write: bool = False
+    safe_mode: bool = True
+    allowed_db_hosts: str = ""
+    backup_timeout_seconds: int = 3600
+
+
+@dataclass
 class SyncConfig:
     """Background scheduler and daily reset timing settings."""
 
@@ -145,6 +156,7 @@ class AppConfig:
     satusehat: SatuSehatConfig = field(default_factory=SatuSehatConfig)
     orthanc: OrthancConfig = field(default_factory=OrthancConfig)
     mwl: MwlConfig = field(default_factory=MwlConfig)
+    db_sync: DbSyncConfig = field(default_factory=DbSyncConfig)
     sync: SyncConfig = field(default_factory=SyncConfig)
     ui: UiConfig = field(default_factory=UiConfig)
 
@@ -208,90 +220,46 @@ def _build_section(cls: type[_T], raw_root: dict[str, Any], section_name: str) -
 
 def validate_config(config: AppConfig) -> AppConfig:
     """Validate semantic bounds on configuration values, raising ``ConfigError`` on invalid input."""
-    if not (1 <= config.database.port <= 65535):
-        raise ConfigError(
-            f"Invalid value for 'database.port': must be between 1 and 65535, got {config.database.port}"
-        )
-    if config.database.connect_timeout < 1:
-        raise ConfigError(
-            f"Invalid value for 'database.connect_timeout': must be >= 1, got {config.database.connect_timeout}"
-        )
-    if config.bpjs.timeout_seconds < 1:
-        raise ConfigError(
-            f"Invalid value for 'bpjs.timeout_seconds': must be >= 1, got {config.bpjs.timeout_seconds}"
-        )
-    if config.aplicares.timeout_seconds < 1:
-        raise ConfigError(
-            f"Invalid value for 'aplicares.timeout_seconds': must be >= 1, got {config.aplicares.timeout_seconds}"
-        )
-    if config.aplicares.sync_interval_minutes < 1:
-        raise ConfigError(
-            f"Invalid value for 'aplicares.sync_interval_minutes': must be >= 1, got {config.aplicares.sync_interval_minutes}"
-        )
+    bounds: tuple[tuple[str, int, int, int | None], ...] = (
+        ("database.port", config.database.port, 1, 65535),
+        ("database.connect_timeout", config.database.connect_timeout, 1, None),
+        ("bpjs.timeout_seconds", config.bpjs.timeout_seconds, 1, None),
+        ("aplicares.timeout_seconds", config.aplicares.timeout_seconds, 1, None),
+        ("aplicares.sync_interval_minutes", config.aplicares.sync_interval_minutes, 1, None),
+        ("satusehat.timeout_seconds", config.satusehat.timeout_seconds, 1, None),
+        ("satusehat.fast_interval_minutes", config.satusehat.fast_interval_minutes, 1, None),
+        ("satusehat.batch_interval_minutes", config.satusehat.batch_interval_minutes, 1, None),
+        ("satusehat.max_workers", config.satusehat.max_workers, 1, 16),
+        ("satusehat.max_requests_per_second", config.satusehat.max_requests_per_second, 0, 100),
+        ("orthanc.port", config.orthanc.port, 1, 65535),
+        ("orthanc.timeout_seconds", config.orthanc.timeout_seconds, 1, None),
+        ("mwl.interval_minutes", config.mwl.interval_minutes, 1, None),
+        ("mwl.lookback_days", config.mwl.lookback_days, 0, None),
+        ("db_sync.backup_timeout_seconds", config.db_sync.backup_timeout_seconds, 1, None),
+        ("sync.interval_minutes", config.sync.interval_minutes, 1, None),
+        ("sync.trigger_second", config.sync.trigger_second, 0, 59),
+        ("ui.max_log_lines", config.ui.max_log_lines, 1, None),
+    )
+    for field_path, val, min_val, max_val in bounds:
+        if max_val is not None and not (min_val <= val <= max_val):
+            raise ConfigError(f"Invalid value for '{field_path}': must be between {min_val} and {max_val}, got {val}")
+        if max_val is None and val < min_val:
+            raise ConfigError(f"Invalid value for '{field_path}': must be >= {min_val}, got {val}")
+
     if config.aplicares.availability_mode not in _VALID_APLICARES_AVAILABILITY_MODES:
         raise ConfigError(
             "Invalid value for 'aplicares.availability_mode': expected 'khanza_service' or 'mixed', "
             f"got '{config.aplicares.availability_mode}'"
         )
-    if config.satusehat.timeout_seconds < 1:
-        raise ConfigError(
-            f"Invalid value for 'satusehat.timeout_seconds': must be >= 1, got {config.satusehat.timeout_seconds}"
-        )
-    if config.satusehat.fast_interval_minutes < 1:
-        raise ConfigError(
-            f"Invalid value for 'satusehat.fast_interval_minutes': must be >= 1, got {config.satusehat.fast_interval_minutes}"
-        )
-    if config.satusehat.batch_interval_minutes < 1:
-        raise ConfigError(
-            f"Invalid value for 'satusehat.batch_interval_minutes': must be >= 1, got {config.satusehat.batch_interval_minutes}"
-        )
-    if not (1 <= config.satusehat.max_workers <= 16):
-        raise ConfigError(
-            f"Invalid value for 'satusehat.max_workers': must be between 1 and 16, got {config.satusehat.max_workers}"
-        )
-    if not (0 <= config.satusehat.max_requests_per_second <= 100):
-        raise ConfigError(
-            "Invalid value for 'satusehat.max_requests_per_second': must be between 0 and 100, "
-            f"got {config.satusehat.max_requests_per_second}"
-        )
-    if not (1 <= config.orthanc.port <= 65535):
-        raise ConfigError(
-            f"Invalid value for 'orthanc.port': must be between 1 and 65535, got {config.orthanc.port}"
-        )
-    if config.orthanc.timeout_seconds < 1:
-        raise ConfigError(
-            f"Invalid value for 'orthanc.timeout_seconds': must be >= 1, got {config.orthanc.timeout_seconds}"
-        )
-    if not config.orthanc.modality.strip():
-        raise ConfigError("Invalid value for 'orthanc.modality': must not be empty")
-    if config.mwl.interval_minutes < 1:
-        raise ConfigError(
-            f"Invalid value for 'mwl.interval_minutes': must be >= 1, got {config.mwl.interval_minutes}"
-        )
-    if config.mwl.lookback_days < 0:
-        raise ConfigError(
-            f"Invalid value for 'mwl.lookback_days': must be >= 0, got {config.mwl.lookback_days}"
-        )
-    if not config.mwl.default_aet.strip():
-        raise ConfigError("Invalid value for 'mwl.default_aet': must not be empty")
-    if config.sync.interval_minutes < 1:
-        raise ConfigError(
-            f"Invalid value for 'sync.interval_minutes': must be >= 1, got {config.sync.interval_minutes}"
-        )
-    if not (0 <= config.sync.trigger_second <= 59):
-        raise ConfigError(
-            f"Invalid value for 'sync.trigger_second': must be between 0 and 59, got {config.sync.trigger_second}"
-        )
+    for field_path, raw in (("orthanc.modality", config.orthanc.modality), ("mwl.default_aet", config.mwl.default_aet)):
+        if not raw.strip():
+            raise ConfigError(f"Invalid value for '{field_path}': must not be empty")
     try:
         datetime.strptime(config.sync.daily_reset_time, "%H:%M:%S")
     except ValueError as exc:
         raise ConfigError(
             f"Invalid value for 'sync.daily_reset_time': expected HH:MM:SS, got '{config.sync.daily_reset_time}'"
         ) from exc
-    if config.ui.max_log_lines < 1:
-        raise ConfigError(
-            f"Invalid value for 'ui.max_log_lines': must be >= 1, got {config.ui.max_log_lines}"
-        )
     return config
 
 
@@ -327,6 +295,7 @@ def load_config(path: Path) -> AppConfig:
         satusehat=_build_section(SatuSehatConfig, raw_data, "satusehat"),
         orthanc=_build_section(OrthancConfig, raw_data, "orthanc"),
         mwl=_build_section(MwlConfig, raw_data, "mwl"),
+        db_sync=_build_section(DbSyncConfig, raw_data, "db_sync"),
         sync=_build_section(SyncConfig, raw_data, "sync"),
         ui=_build_section(UiConfig, raw_data, "ui"),
     )
@@ -344,6 +313,7 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
     satusehat = SatuSehatConfig(**asdict(config.satusehat))
     orthanc = OrthancConfig(**asdict(config.orthanc))
     mwl = MwlConfig(**asdict(config.mwl))
+    db_sync = DbSyncConfig(**asdict(config.db_sync))
     sync = SyncConfig(**asdict(config.sync))
     ui = UiConfig(**asdict(config.ui))
 
@@ -403,6 +373,11 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
         ("MJKN_MWL_DEFAULT_AET", mwl, "default_aet", str),
         ("MJKN_MWL_INTERVAL_MINUTES", mwl, "interval_minutes", int),
         ("MJKN_MWL_LOOKBACK_DAYS", mwl, "lookback_days", int),
+        ("MJKN_DB_SYNC_ENABLED", db_sync, "enabled", bool),
+        ("MJKN_DB_SYNC_ALLOW_WRITE", db_sync, "allow_write", bool),
+        ("MJKN_DB_SYNC_SAFE_MODE", db_sync, "safe_mode", bool),
+        ("MJKN_DB_SYNC_ALLOWED_DB_HOSTS", db_sync, "allowed_db_hosts", str),
+        ("MJKN_DB_SYNC_BACKUP_TIMEOUT_SECONDS", db_sync, "backup_timeout_seconds", int),
         ("MJKN_SYNC_INTERVAL_MINUTES", sync, "interval_minutes", int),
         ("MJKN_SYNC_TRIGGER_SECOND", sync, "trigger_second", int),
         ("MJKN_SYNC_DAILY_RESET_TIME", sync, "daily_reset_time", str),
@@ -432,6 +407,7 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
             satusehat=satusehat,
             orthanc=orthanc,
             mwl=mwl,
+            db_sync=db_sync,
             sync=sync,
             ui=ui,
         )
@@ -519,6 +495,7 @@ def sanitize_config_for_display(config: AppConfig) -> dict[str, Any]:
             "auto_update_accession": config.orthanc.auto_update_accession,
         },
         "mwl": asdict(config.mwl),
+        "db_sync": asdict(config.db_sync),
         "sync": asdict(config.sync),
         "ui": asdict(config.ui),
     }
