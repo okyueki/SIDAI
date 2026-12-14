@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 import json
 import os
 from pathlib import Path
 import sys
+import tempfile
+import threading
 from typing import Any, TypeVar
 
 
@@ -147,6 +150,33 @@ class UiConfig:
 
 
 @dataclass
+class EvolutionConfig:
+    """Self-hosted Evolution API v2 connection settings."""
+
+    enabled: bool = False
+    base_url: str = "http://evolution-api:8080"
+    api_key: str = ""
+    instance_name: str = ""
+    timeout_seconds: int = 20
+    verify_ssl: bool = True
+    state_db_path: str = ""
+
+
+@dataclass
+class TelegramConfig:
+    """Telegram Bot API settings for alerts, interactive bot, and reports."""
+
+    enabled: bool = False
+    bot_token: str = ""
+    chat_id: str = ""
+    thread_id: str = ""
+    timeout_seconds: int = 10
+
+
+WaAlertConfig = TelegramConfig
+
+
+@dataclass
 class AppConfig:
     """Top-level application configuration."""
 
@@ -157,6 +187,8 @@ class AppConfig:
     orthanc: OrthancConfig = field(default_factory=OrthancConfig)
     mwl: MwlConfig = field(default_factory=MwlConfig)
     db_sync: DbSyncConfig = field(default_factory=DbSyncConfig)
+    evolution: EvolutionConfig = field(default_factory=EvolutionConfig)
+    telegram: TelegramConfig = field(default_factory=TelegramConfig)
     sync: SyncConfig = field(default_factory=SyncConfig)
     ui: UiConfig = field(default_factory=UiConfig)
 
@@ -236,6 +268,8 @@ def validate_config(config: AppConfig) -> AppConfig:
         ("mwl.interval_minutes", config.mwl.interval_minutes, 1, None),
         ("mwl.lookback_days", config.mwl.lookback_days, 0, None),
         ("db_sync.backup_timeout_seconds", config.db_sync.backup_timeout_seconds, 1, None),
+        ("evolution.timeout_seconds", config.evolution.timeout_seconds, 1, None),
+        ("telegram.timeout_seconds", config.telegram.timeout_seconds, 1, None),
         ("sync.interval_minutes", config.sync.interval_minutes, 1, None),
         ("sync.trigger_second", config.sync.trigger_second, 0, 59),
         ("ui.max_log_lines", config.ui.max_log_lines, 1, None),
@@ -288,6 +322,21 @@ def load_config(path: Path) -> AppConfig:
             f"Invalid config root in '{config_path}': expected JSON object, got {type(raw_data).__name__}"
         )
 
+    if "telegram" in raw_data:
+        tg_cfg = _build_section(TelegramConfig, raw_data, "telegram")
+    elif isinstance(raw_data.get("wa_alert"), dict):
+        legacy = raw_data["wa_alert"]
+        mapped = {
+            "enabled": legacy.get("telegram_enabled", False),
+            "bot_token": legacy.get("telegram_bot_token", ""),
+            "chat_id": legacy.get("telegram_chat_id", ""),
+            "thread_id": legacy.get("telegram_thread_id", ""),
+            "timeout_seconds": legacy.get("timeout_seconds", 10),
+        }
+        tg_cfg = _build_section(TelegramConfig, {"telegram": mapped}, "telegram")
+    else:
+        tg_cfg = TelegramConfig()
+
     config = AppConfig(
         database=_build_section(DatabaseConfig, raw_data, "database"),
         bpjs=_build_section(BpjsConfig, raw_data, "bpjs"),
@@ -296,6 +345,8 @@ def load_config(path: Path) -> AppConfig:
         orthanc=_build_section(OrthancConfig, raw_data, "orthanc"),
         mwl=_build_section(MwlConfig, raw_data, "mwl"),
         db_sync=_build_section(DbSyncConfig, raw_data, "db_sync"),
+        evolution=_build_section(EvolutionConfig, raw_data, "evolution"),
+        telegram=tg_cfg,
         sync=_build_section(SyncConfig, raw_data, "sync"),
         ui=_build_section(UiConfig, raw_data, "ui"),
     )
@@ -314,6 +365,8 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
     orthanc = OrthancConfig(**asdict(config.orthanc))
     mwl = MwlConfig(**asdict(config.mwl))
     db_sync = DbSyncConfig(**asdict(config.db_sync))
+    evolution = EvolutionConfig(**asdict(config.evolution))
+    telegram = TelegramConfig(**asdict(config.telegram))
     sync = SyncConfig(**asdict(config.sync))
     ui = UiConfig(**asdict(config.ui))
 
@@ -378,6 +431,23 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
         ("MJKN_DB_SYNC_SAFE_MODE", db_sync, "safe_mode", bool),
         ("MJKN_DB_SYNC_ALLOWED_DB_HOSTS", db_sync, "allowed_db_hosts", str),
         ("MJKN_DB_SYNC_BACKUP_TIMEOUT_SECONDS", db_sync, "backup_timeout_seconds", int),
+        ("MJKN_EVOLUTION_ENABLED", evolution, "enabled", bool),
+        ("MJKN_EVOLUTION_BASE_URL", evolution, "base_url", str),
+        ("MJKN_EVOLUTION_API_KEY", evolution, "api_key", str),
+        ("MJKN_EVOLUTION_INSTANCE_NAME", evolution, "instance_name", str),
+        ("MJKN_EVOLUTION_TIMEOUT_SECONDS", evolution, "timeout_seconds", int),
+        ("MJKN_EVOLUTION_VERIFY_SSL", evolution, "verify_ssl", bool),
+        ("MJKN_EVOLUTION_STATE_DB_PATH", evolution, "state_db_path", str),
+        ("MJKN_WA_ALERT_TELEGRAM_ENABLED", telegram, "enabled", bool),
+        ("MJKN_WA_ALERT_TELEGRAM_BOT_TOKEN", telegram, "bot_token", str),
+        ("MJKN_WA_ALERT_TELEGRAM_CHAT_ID", telegram, "chat_id", str),
+        ("MJKN_WA_ALERT_TELEGRAM_THREAD_ID", telegram, "thread_id", str),
+        ("MJKN_WA_ALERT_TIMEOUT_SECONDS", telegram, "timeout_seconds", int),
+        ("MJKN_TELEGRAM_ENABLED", telegram, "enabled", bool),
+        ("MJKN_TELEGRAM_BOT_TOKEN", telegram, "bot_token", str),
+        ("MJKN_TELEGRAM_CHAT_ID", telegram, "chat_id", str),
+        ("MJKN_TELEGRAM_THREAD_ID", telegram, "thread_id", str),
+        ("MJKN_TELEGRAM_TIMEOUT_SECONDS", telegram, "timeout_seconds", int),
         ("MJKN_SYNC_INTERVAL_MINUTES", sync, "interval_minutes", int),
         ("MJKN_SYNC_TRIGGER_SECOND", sync, "trigger_second", int),
         ("MJKN_SYNC_DAILY_RESET_TIME", sync, "daily_reset_time", str),
@@ -408,17 +478,172 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
             orthanc=orthanc,
             mwl=mwl,
             db_sync=db_sync,
+            evolution=evolution,
+            telegram=telegram,
             sync=sync,
             ui=ui,
         )
     )
 
 
+_SERVICE_OVERRIDES_LOCK = threading.RLock()
+
+_NON_SECRET_SERVICE_FIELDS: dict[str, tuple[str, ...]] = {
+    "database": ("connect_timeout",),
+    "bpjs": ("timeout_seconds", "verify_ssl"),
+    "aplicares": (
+        "enabled",
+        "kode_ppk",
+        "timeout_seconds",
+        "verify_ssl",
+        "sync_interval_minutes",
+        "update_local_table",
+        "availability_mode",
+    ),
+    "satusehat": (
+        "enabled",
+        "timeout_seconds",
+        "verify_ssl",
+        "fast_interval_minutes",
+        "batch_interval_minutes",
+        "run_on_startup",
+        "sync_medication_master",
+        "require_paid_for_encounter",
+        "max_workers",
+        "max_requests_per_second",
+    ),
+    "orthanc": (
+        "enabled",
+        "modality",
+        "timeout_seconds",
+        "verify_ssl",
+        "auto_update_accession",
+    ),
+    "mwl": (
+        "enabled",
+        "worklist_dir",
+        "modality_aet_path",
+        "default_aet",
+        "interval_minutes",
+        "lookback_days",
+    ),
+    "db_sync": ("backup_timeout_seconds",),
+    "evolution": (
+        "enabled",
+        "instance_name",
+        "timeout_seconds",
+        "verify_ssl",
+    ),
+    "telegram": (
+        "enabled",
+        "chat_id",
+        "thread_id",
+        "timeout_seconds",
+    ),
+    "sync": ("interval_minutes", "trigger_second", "daily_reset_time"),
+    "ui": ("max_log_lines",),
+}
+
+
+def resolve_service_overrides_path(config_path: Path | None = None) -> Path:
+    """Resolve writable JSON path for non-secret UI service overrides."""
+    env_path = os.environ.get("MJKN_SERVICE_OVERRIDES_PATH", "").strip()
+    if env_path:
+        return Path(env_path)
+    if Path("/app/data").is_dir():
+        return Path("/app/data/service_overrides.json")
+    base_dir = Path(config_path).resolve().parent if config_path is not None else default_config_path().parent
+    return base_dir / "data" / "service_overrides.json"
+
+
+def apply_service_overrides_dict(config: AppConfig, raw_overrides: dict[str, Any]) -> AppConfig:
+    """Overlay whitelisted non-secret service settings onto ``config`` and validate."""
+    updated = copy.deepcopy(config)
+    for section_name, allowed_fields in _NON_SECRET_SERVICE_FIELDS.items():
+        raw_section = raw_overrides.get(section_name)
+        if not isinstance(raw_section, dict):
+            continue
+        target_obj = getattr(updated, section_name)
+        for field_name in allowed_fields:
+            if field_name not in raw_section:
+                continue
+            current_val = getattr(target_obj, field_name)
+            validated = _validate_value(
+                raw_section[field_name],
+                type(current_val),
+                f"{section_name}.{field_name}",
+            )
+            setattr(target_obj, field_name, validated)
+    return validate_config(updated)
+
+
+def load_service_overrides(path: Path | None = None) -> dict[str, Any]:
+    """Load persisted non-secret UI service overrides, returning ``{}`` if missing."""
+    target = Path(path) if path is not None else resolve_service_overrides_path()
+    if not target.exists():
+        return {}
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ConfigError(f"Failed to read service overrides '{target}': {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ConfigError(f"Invalid service overrides root in '{target}': expected object")
+    return raw
+
+
+def save_service_overrides(
+    base_config: AppConfig,
+    raw_payload: dict[str, Any],
+    path: Path | None = None,
+) -> AppConfig:
+    """Validate and persist whitelisted non-secret UI service settings atomically."""
+    if not isinstance(raw_payload, dict):
+        raise ConfigError("Service overrides payload must be a JSON object")
+
+    with _SERVICE_OVERRIDES_LOCK:
+        existing = load_service_overrides(path)
+        merged: dict[str, Any] = {}
+        for section_name, allowed_fields in _NON_SECRET_SERVICE_FIELDS.items():
+            section_out: dict[str, Any] = {}
+            prev_sec = existing.get(section_name)
+            if isinstance(prev_sec, dict):
+                for f_name in allowed_fields:
+                    if f_name in prev_sec:
+                        section_out[f_name] = prev_sec[f_name]
+            new_sec = raw_payload.get(section_name)
+            if isinstance(new_sec, dict):
+                for f_name in allowed_fields:
+                    if f_name in new_sec:
+                        section_out[f_name] = new_sec[f_name]
+            if section_out:
+                merged[section_name] = section_out
+
+        validated_cfg = apply_service_overrides_dict(base_config, merged)
+        target = Path(path) if path is not None else resolve_service_overrides_path()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target.parent,
+            prefix=f"{target.stem}_",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp_file:
+            tmp_path = Path(tmp_file.name)
+            tmp_file.write(json.dumps(merged, indent=2, ensure_ascii=False))
+        os.replace(tmp_path, target)
+        return validated_cfg
+
+
 def load_runtime_config(path: Path | None = None) -> AppConfig:
-    """Load config from JSON file (if present) and overlay ``MJKN_*`` env overrides."""
+    """Load config from JSON file, overlay ``MJKN_*`` env, then overlay UI service overrides."""
     target = Path(path) if path is not None else default_config_path()
     base = load_config(target)
-    return apply_env_overrides(base)
+    with_env = apply_env_overrides(base)
+    overrides = load_service_overrides(resolve_service_overrides_path(target if path is not None else None))
+    if not overrides:
+        return with_env
+    return apply_service_overrides_dict(with_env, overrides)
 
 
 def sanitize_config_for_display(config: AppConfig) -> dict[str, Any]:
@@ -496,6 +721,22 @@ def sanitize_config_for_display(config: AppConfig) -> dict[str, Any]:
         },
         "mwl": asdict(config.mwl),
         "db_sync": asdict(config.db_sync),
+        "evolution": {
+            "enabled": config.evolution.enabled,
+            "base_url": config.evolution.base_url,
+            "instance_name": config.evolution.instance_name,
+            "has_api_key": bool(config.evolution.api_key),
+            "timeout_seconds": config.evolution.timeout_seconds,
+            "verify_ssl": config.evolution.verify_ssl,
+            "state_db_path": config.evolution.state_db_path,
+        },
+        "telegram": {
+            "enabled": config.telegram.enabled,
+            "has_bot_token": bool(config.telegram.bot_token),
+            "chat_id": config.telegram.chat_id,
+            "thread_id": config.telegram.thread_id,
+            "timeout_seconds": config.telegram.timeout_seconds,
+        },
         "sync": asdict(config.sync),
         "ui": asdict(config.ui),
     }

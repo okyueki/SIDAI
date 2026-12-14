@@ -73,6 +73,22 @@
     "allowed_db_hosts": "",
     "backup_timeout_seconds": 3600
   },
+  "evolution": {
+    "enabled": false,
+    "base_url": "http://evolution-api:8080",
+    "api_key": "",
+    "instance_name": "",
+    "timeout_seconds": 20,
+    "verify_ssl": true,
+    "state_db_path": ""
+  },
+  "telegram": {
+    "enabled": false,
+    "bot_token": "",
+    "chat_id": "",
+    "thread_id": "",
+    "timeout_seconds": 10
+  },
   "sync": {
     "interval_minutes": 5,
     "trigger_second": 1,

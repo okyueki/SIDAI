@@ -16,7 +16,13 @@ from pydantic import BaseModel, Field
 
 from mobilejkn.bpjs.aplicares_client import AplicaresClient, is_aplicares_ok
 from mobilejkn.bpjs.client import MobileJknClient
-from mobilejkn.config import AppConfig, load_runtime_config, sanitize_config_for_display
+from mobilejkn.config import (
+    AppConfig,
+    ConfigError,
+    load_runtime_config,
+    sanitize_config_for_display,
+    save_service_overrides,
+)
 from mobilejkn.db.connection import DatabaseManager
 from mobilejkn.db.repositories import MobileJknRepository, format_mapping_diagnostics
 from mobilejkn.runner import SyncRunner
@@ -38,6 +44,7 @@ from mobilejkn.services.service_detector import (
 from mobilejkn.services.sync_engine import MobileJknSyncEngine, SyncEvent
 from mobilejkn.services.task_calculator import _normalize_time_str, indonesian_day_name
 from mobilejkn.web.dbsync_routes import dbsync_router
+from mobilejkn.web.wa_routes import wa_router
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -408,6 +415,16 @@ def get_public_config(runner: RunnerDep) -> dict[str, Any]:
     return sanitize_config_for_display(runner.config)
 
 
+@router.put("/api/config/services")
+def update_public_services_config(body: dict[str, Any], runner: RunnerDep) -> dict[str, Any]:
+    try:
+        updated = save_service_overrides(runner.config, body)
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    runner.apply_runtime_config(updated)
+    return sanitize_config_for_display(runner.config)
+
+
 @router.get("/api/diagnostics/mapping")
 def diag_mapping(runner: RunnerDep) -> dict[str, Any]:
     try:
@@ -423,10 +440,23 @@ def diag_mapping(runner: RunnerDep) -> dict[str, Any]:
 
 @router.get("/api/diagnostics/{target}")
 def diag_client(
-    target: Literal["db", "bpjs", "aplicares", "satusehat", "orthanc"],
+    target: Literal["db", "bpjs", "aplicares", "satusehat", "orthanc", "evolution"],
     runner: RunnerDep,
 ) -> dict[str, Any]:
     cfg = runner.config
+    if target == "evolution":
+        if not cfg.evolution.enabled:
+            return {"ok": False, "message": "Evolution API nonaktif di pengaturan.", "detail": ""}
+        try:
+            state = runner.wa_evolution.get_connection_state()
+            return {
+                "ok": state == "open",
+                "message": f"Instance '{cfg.evolution.instance_name or '-'}': status={state}",
+                "detail": "",
+            }
+        except Exception as exc:
+            return {"ok": False, "message": str(exc), "detail": ""}
+
     factories: dict[str, tuple[type[Any], Any]] = {
         "db": (DatabaseManager, cfg.database),
         "bpjs": (MobileJknClient, cfg.bpjs),
@@ -441,6 +471,17 @@ def diag_client(
     except Exception as exc:
         ok, msg = False, str(exc)
     return {"ok": ok, "message": msg, "detail": ""}
+
+
+@router.get("/api/diagnostics/telegram-updates")
+def diag_telegram_updates(runner: RunnerDep) -> dict[str, Any]:
+    try:
+        chats = runner.wa_alert.fetch_recent_chats()
+        return {"ok": True, "chats": chats}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @router.get("/api/satusehat/summary")
@@ -1146,6 +1187,7 @@ def create_app(
     fastapi_app.state.runner = sync_runner
     fastapi_app.include_router(router)
     fastapi_app.include_router(dbsync_router)
+    fastapi_app.include_router(wa_router)
     fastapi_app.frontend("/", directory=str(_STATIC_DIR), check_dir=False)
     return fastapi_app
 

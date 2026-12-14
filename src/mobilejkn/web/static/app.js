@@ -140,6 +140,9 @@
     if (key === "dbsync" && typeof window.initDbSyncPage === "function") {
       void window.initDbSyncPage();
     }
+    if (key === "wareport" && typeof window.initWaReportPage === "function") {
+      void window.initWaReportPage();
+    }
     if (key === "diagnostics") {
       void loadPublicConfig();
     }
@@ -876,134 +879,391 @@
     }
   });
 
-  // Diagnostics & Config
+  // Diagnostics & Config (Editable non-secret service settings + read-only secrets)
+  function setCfgDirty(dirty) {
+    const bar = document.getElementById("cfg-save-bar");
+    const lbl = document.getElementById("cfg-dirty-label");
+    if (!bar || !lbl) return;
+    bar.classList.toggle("is-dirty", Boolean(dirty));
+    lbl.textContent = dirty
+      ? "Ada perubahan belum disimpan — klik 'Simpan Semua Pengaturan' untuk menerapkan langsung."
+      : "Semua pengaturan tersinkron. Secret kunci hanya bisa diubah via config.json / .env.";
+  }
+
+  function renderSecretPills(containerId, items) {
+    const box = document.getElementById(containerId);
+    if (!box) return;
+    box.innerHTML = items
+      .map(
+        ([label, present]) =>
+          `<span class="cfg-secret-pill ${present ? "is-ok" : "is-empty"}">${present ? "🔒" : "⚠️"} ${esc(label)}: ${present ? "Tersedia" : "Kosong"}</span>`
+      )
+      .join("");
+  }
+
+  function populateConfigForm(cfg) {
+    const setVal = (id, val) => {
+      const node = document.getElementById(id);
+      if (node) node.value = val ?? "";
+    };
+    const setChk = (id, val) => {
+      const node = document.getElementById(id);
+      if (node) node.checked = Boolean(val);
+    };
+
+    if (cfg.database) {
+      setVal("cfg-db-hostport", `${cfg.database.host}:${cfg.database.port}`);
+      setVal("cfg-db-nameuser", `${cfg.database.database} (${cfg.database.user})`);
+      setVal("cfg-db-timeout", cfg.database.connect_timeout);
+      renderSecretPills("cfg-db-secrets", [["Password DB", cfg.database.has_password]]);
+    }
+
+    if (cfg.bpjs) {
+      const envPill = document.getElementById("cfg-bpjs-env-pill");
+      if (envPill) envPill.textContent = cfg.bpjs.environment || "DEV";
+      setVal("cfg-bpjs-url", cfg.bpjs.base_url);
+      setVal("cfg-bpjs-timeout", cfg.bpjs.timeout_seconds);
+      setChk("cfg-bpjs-ssl", cfg.bpjs.verify_ssl);
+      renderSecretPills("cfg-bpjs-secrets", [
+        ["Cons ID", cfg.bpjs.has_cons_id],
+        ["Secret Key", cfg.bpjs.has_secret_key],
+        ["User Key", cfg.bpjs.has_user_key],
+      ]);
+    }
+
+    if (cfg.aplicares) {
+      setChk("cfg-ap-enabled", cfg.aplicares.enabled);
+      setVal("cfg-ap-url", cfg.aplicares.base_url);
+      setVal("cfg-ap-ppk", cfg.aplicares.kode_ppk);
+      setVal("cfg-ap-interval", cfg.aplicares.sync_interval_minutes);
+      setVal("cfg-ap-mode", cfg.aplicares.availability_mode);
+      setVal("cfg-ap-timeout", cfg.aplicares.timeout_seconds);
+      setChk("cfg-ap-local", cfg.aplicares.update_local_table);
+      setChk("cfg-ap-ssl", cfg.aplicares.verify_ssl);
+      renderSecretPills("cfg-ap-secrets", [
+        ["Cons ID", cfg.aplicares.has_cons_id],
+        ["Secret Key", cfg.aplicares.has_secret_key],
+        ["User Key", cfg.aplicares.has_user_key],
+      ]);
+    }
+
+    if (cfg.satusehat) {
+      setChk("cfg-ss-enabled", cfg.satusehat.enabled);
+      setVal("cfg-ss-auth", cfg.satusehat.auth_url);
+      setVal("cfg-ss-fhir", cfg.satusehat.fhir_url);
+      setVal("cfg-ss-fast", cfg.satusehat.fast_interval_minutes);
+      setVal("cfg-ss-batch", cfg.satusehat.batch_interval_minutes);
+      setVal("cfg-ss-workers", cfg.satusehat.max_workers);
+      setVal("cfg-ss-rps", cfg.satusehat.max_requests_per_second);
+      setVal("cfg-ss-timeout", cfg.satusehat.timeout_seconds);
+      setChk("cfg-ss-startup", cfg.satusehat.run_on_startup);
+      setChk("cfg-ss-med", cfg.satusehat.sync_medication_master);
+      setChk("cfg-ss-paid", cfg.satusehat.require_paid_for_encounter);
+      setChk("cfg-ss-ssl", cfg.satusehat.verify_ssl);
+      renderSecretPills("cfg-ss-secrets", [
+        ["Organization ID", cfg.satusehat.has_organization_id],
+        ["Client ID", cfg.satusehat.has_client_id],
+        ["Client Secret", cfg.satusehat.has_client_secret],
+      ]);
+    }
+
+    if (cfg.orthanc) {
+      setChk("cfg-or-enabled", cfg.orthanc.enabled);
+      setVal("cfg-or-url", cfg.orthanc.url);
+      setVal("cfg-or-port", cfg.orthanc.port);
+      setVal("cfg-or-modality", cfg.orthanc.modality);
+      setVal("cfg-or-timeout", cfg.orthanc.timeout_seconds);
+      setChk("cfg-or-acsn", cfg.orthanc.auto_update_accession);
+      setChk("cfg-or-ssl", cfg.orthanc.verify_ssl);
+      renderSecretPills("cfg-orthanc-list", [
+        ["Username", cfg.orthanc.has_username],
+        ["Password", cfg.orthanc.has_password],
+      ]);
+    }
+
+    if (cfg.mwl) {
+      setChk("cfg-mwl-enabled", cfg.mwl.enabled);
+      setVal("cfg-mwl-dir", cfg.mwl.worklist_dir);
+      setVal("cfg-mwl-aetpath", cfg.mwl.modality_aet_path);
+      setVal("cfg-mwl-aet", cfg.mwl.default_aet);
+      setVal("cfg-mwl-interval", cfg.mwl.interval_minutes);
+      setVal("cfg-mwl-lookback", cfg.mwl.lookback_days);
+    }
+
+    if (cfg.db_sync) {
+      setChk("cfg-dbs-enabled", cfg.db_sync.enabled);
+      setVal("cfg-dbs-hosts", cfg.db_sync.allowed_db_hosts);
+      setVal("cfg-dbs-timeout", cfg.db_sync.backup_timeout_seconds);
+      setChk("cfg-dbs-write", cfg.db_sync.allow_write);
+      setChk("cfg-dbs-safe", cfg.db_sync.safe_mode);
+      renderSecretPills("cfg-dbsync-list", [
+        ["Status", cfg.db_sync.enabled],
+        ["Izin Tulis", cfg.db_sync.allow_write],
+      ]);
+    }
+
+    if (cfg.evolution) {
+      setChk("cfg-evo-enabled", cfg.evolution.enabled);
+      setVal("cfg-evo-url", cfg.evolution.base_url);
+      setVal("cfg-evo-instance", cfg.evolution.instance_name);
+      setVal("cfg-evo-timeout", cfg.evolution.timeout_seconds);
+      setChk("cfg-evo-ssl", cfg.evolution.verify_ssl);
+      renderSecretPills("cfg-evo-secrets", [["API Key", cfg.evolution.has_api_key]]);
+    }
+
+    const tgCfg = cfg.telegram || cfg.wa_alert;
+    if (tgCfg) {
+      setChk("cfg-tg-enabled", tgCfg.enabled ?? tgCfg.telegram_enabled);
+      setVal("cfg-tg-chat", tgCfg.chat_id ?? tgCfg.telegram_chat_id);
+      setVal("cfg-tg-thread", tgCfg.thread_id ?? tgCfg.telegram_thread_id);
+      setVal("cfg-tg-timeout", tgCfg.timeout_seconds);
+      renderSecretPills("cfg-tg-secrets", [["Bot Token", tgCfg.has_bot_token]]);
+    }
+
+    if (cfg.sync) {
+      setVal("cfg-sync-interval", cfg.sync.interval_minutes);
+      setVal("cfg-sync-sec", cfg.sync.trigger_second);
+      setVal("cfg-sync-reset", cfg.sync.daily_reset_time);
+    }
+    if (cfg.ui) {
+      setVal("cfg-ui-logs", cfg.ui.max_log_lines);
+    }
+    setCfgDirty(false);
+  }
+
   async function loadPublicConfig() {
     try {
       const cfg = await api("/api/config");
-      const fill = (id, entries) => {
-        document.getElementById(id).innerHTML = entries
-          .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
-      };
-      fill("cfg-db-list", [
-        ["Host", cfg.database.host],
-        ["Port", cfg.database.port],
-        ["Database", cfg.database.database],
-        ["User", cfg.database.user],
-        ["Password", cfg.database.has_password ? "Tersedia (tersembunyi)" : "Kosong"],
-        ["Timeout", `${cfg.database.connect_timeout} detik`],
-      ]);
-      fill("cfg-bpjs-list", [
-        ["Environment", cfg.bpjs.environment],
-        ["Base URL", cfg.bpjs.base_url],
-        ["Cons ID", cfg.bpjs.has_cons_id ? "Tersedia" : "Kosong"],
-        ["Secret Key", cfg.bpjs.has_secret_key ? "Tersedia (tersembunyi)" : "Kosong"],
-        ["User Key", cfg.bpjs.has_user_key ? "Tersedia (tersembunyi)" : "Kosong"],
-        ["Verify SSL", cfg.bpjs.verify_ssl ? "Ya" : "Tidak"],
-        ["HTTP Timeout", `${cfg.bpjs.timeout_seconds} detik`],
-      ]);
-      if (cfg.aplicares) {
-        fill("cfg-aplicares-list", [
-          ["Auto-Sync", cfg.aplicares.enabled ? "Aktif" : "Nonaktif"],
-          ["Environment", cfg.aplicares.environment],
-          ["Base URL", cfg.aplicares.base_url],
-          ["Kode PPK", cfg.aplicares.kode_ppk || "Auto (setting.kode_ppk)"],
-          ["Cons ID", cfg.aplicares.has_cons_id ? "Tersedia (tersembunyi)" : "Kosong"],
-          ["Secret Key", cfg.aplicares.has_secret_key ? "Tersedia (tersembunyi)" : "Kosong"],
-          ["User Key", cfg.aplicares.has_user_key ? "Tersedia (tersembunyi)" : "Kosong"],
-          ["Interval Sync", `${cfg.aplicares.sync_interval_minutes} menit`],
-          ["Mode Tersedia", cfg.aplicares.availability_mode],
-          ["Verify SSL", cfg.aplicares.verify_ssl ? "Ya" : "Tidak"],
-        ]);
-      }
-      if (cfg.satusehat) {
-        fill("cfg-satusehat-list", [
-          ["Auto-Sync", cfg.satusehat.enabled ? "Aktif (Worker Terpisah)" : "Nonaktif"],
-          ["Environment", cfg.satusehat.environment],
-          ["Auth URL", cfg.satusehat.auth_url],
-          ["FHIR URL", cfg.satusehat.fhir_url],
-          ["Organization ID", cfg.satusehat.has_organization_id ? "Tersedia (tersembunyi)" : "Kosong"],
-          ["Client ID", cfg.satusehat.has_client_id ? "Tersedia (tersembunyi)" : "Kosong"],
-          ["Client Secret", cfg.satusehat.has_client_secret ? "Tersedia (tersembunyi)" : "Kosong"],
-          ["Fast / Batch", `${cfg.satusehat.fast_interval_minutes} mnt / ${cfg.satusehat.batch_interval_minutes} mnt (Startup: ${cfg.satusehat.run_on_startup ? "Ya" : "Tidak"})`],
-          ["Worker Pool", `${cfg.satusehat.max_workers} thread`],
-          ["Rate Limit", cfg.satusehat.max_requests_per_second > 0 ? `${cfg.satusehat.max_requests_per_second} req/detik` : "Tanpa batas"],
-          ["Verify SSL", cfg.satusehat.verify_ssl ? "Ya" : "Tidak"],
-        ]);
-      }
-      if (cfg.orthanc) {
-        let rawOrthancUrl = String(cfg.orthanc.url || "").trim();
-        while (rawOrthancUrl.endsWith("/")) {
-          rawOrthancUrl = rawOrthancUrl.slice(0, -1);
-        }
-        const orthancAddr = rawOrthancUrl
-          ? (/:\d+$/.test(rawOrthancUrl) ? rawOrthancUrl : `${rawOrthancUrl}:${cfg.orthanc.port}`)
-          : "Kosong";
-        fill("cfg-orthanc-list", [
-          ["Auto-Sync", cfg.orthanc.enabled ? "Aktif" : "Nonaktif"],
-          ["URL / Port", orthancAddr],
-          ["Username", cfg.orthanc.has_username ? "Tersedia (tersembunyi)" : "Kosong"],
-          ["Password", cfg.orthanc.has_password ? "Tersedia (tersembunyi)" : "Kosong"],
-          ["Modality", cfg.orthanc.modality || "DICOMROUTER"],
-          ["Auto Update ACSN", cfg.orthanc.auto_update_accession ? "Aktif (1-to-1 Aman)" : "Nonaktif (Manual UI)"],
-          ["Verify SSL", cfg.orthanc.verify_ssl ? "Ya" : "Tidak"],
-        ]);
-      }
-      if (cfg.mwl) {
-        fill("cfg-mwl-list", [
-          ["Auto-Sync", cfg.mwl.enabled ? "Aktif" : "Nonaktif"],
-          ["Folder Worklist", cfg.mwl.worklist_dir],
-          ["Mapping AET", cfg.mwl.modality_aet_path || "Default AET"],
-          ["Default AET", cfg.mwl.default_aet],
-          ["Interval", `${cfg.mwl.interval_minutes} menit (H-${cfg.mwl.lookback_days})`],
-        ]);
-      }
-      if (cfg.db_sync) {
-        fill("cfg-dbsync-list", [
-          ["Status Fitur", cfg.db_sync.enabled ? "Aktif" : "Nonaktif"],
-          ["Izin Tulis", cfg.db_sync.allow_write ? "Aktif" : "Baca Saja"],
-          ["Mode Aman", cfg.db_sync.safe_mode ? "Aktif (Dipaksa)" : "Opsional"],
-          ["Allowed DB Hosts", cfg.db_sync.allowed_db_hosts || "Semua host valid"],
-          ["Backup Timeout", `${cfg.db_sync.backup_timeout_seconds} detik`],
-        ]);
-      }
-      fill("cfg-sync-list", [
-        ["Interval Sync", `${cfg.sync.interval_minutes} menit`],
-        ["Detik Trigger", `${cfg.sync.trigger_second}`],
-        ["Jam Reset Harian", cfg.sync.daily_reset_time],
-        ["Maks Baris Log", cfg.ui.max_log_lines],
-      ]);
+      populateConfigForm(cfg);
     } catch (_err) {}
   }
 
-  async function runDiag(endpoint, label) {
+  async function saveAllServiceConfigs() {
+    const val = (id) => String(document.getElementById(id)?.value ?? "").trim();
+    const num = (id, fallback = 1) => {
+      const parsed = Number.parseInt(val(id), 10);
+      return Number.isNaN(parsed) ? fallback : parsed;
+    };
+    const chk = (id) => Boolean(document.getElementById(id)?.checked);
+
+    const payload = {
+      database: { connect_timeout: num("cfg-db-timeout", 10) },
+      bpjs: {
+        timeout_seconds: num("cfg-bpjs-timeout", 15),
+        verify_ssl: chk("cfg-bpjs-ssl"),
+      },
+      aplicares: {
+        enabled: chk("cfg-ap-enabled"),
+        kode_ppk: val("cfg-ap-ppk"),
+        sync_interval_minutes: num("cfg-ap-interval", 60),
+        availability_mode: val("cfg-ap-mode") || "khanza_service",
+        timeout_seconds: num("cfg-ap-timeout", 15),
+        update_local_table: chk("cfg-ap-local"),
+        verify_ssl: chk("cfg-ap-ssl"),
+      },
+      satusehat: {
+        enabled: chk("cfg-ss-enabled"),
+        fast_interval_minutes: num("cfg-ss-fast", 4),
+        batch_interval_minutes: num("cfg-ss-batch", 240),
+        max_workers: num("cfg-ss-workers", 2),
+        max_requests_per_second: num("cfg-ss-rps", 4),
+        timeout_seconds: num("cfg-ss-timeout", 15),
+        run_on_startup: chk("cfg-ss-startup"),
+        sync_medication_master: chk("cfg-ss-med"),
+        require_paid_for_encounter: chk("cfg-ss-paid"),
+        verify_ssl: chk("cfg-ss-ssl"),
+      },
+      orthanc: {
+        enabled: chk("cfg-or-enabled"),
+        modality: val("cfg-or-modality") || "DICOMROUTER",
+        timeout_seconds: num("cfg-or-timeout", 15),
+        auto_update_accession: chk("cfg-or-acsn"),
+        verify_ssl: chk("cfg-or-ssl"),
+      },
+      mwl: {
+        enabled: chk("cfg-mwl-enabled"),
+        worklist_dir: val("cfg-mwl-dir"),
+        modality_aet_path: val("cfg-mwl-aetpath"),
+        default_aet: val("cfg-mwl-aet") || "ORTHANC",
+        interval_minutes: num("cfg-mwl-interval", 2),
+        lookback_days: num("cfg-mwl-lookback", 1),
+      },
+      db_sync: {
+        backup_timeout_seconds: num("cfg-dbs-timeout", 3600),
+      },
+      evolution: {
+        enabled: chk("cfg-evo-enabled"),
+        instance_name: val("cfg-evo-instance"),
+        timeout_seconds: num("cfg-evo-timeout", 20),
+        verify_ssl: chk("cfg-evo-ssl"),
+      },
+      telegram: {
+        enabled: chk("cfg-tg-enabled"),
+        chat_id: val("cfg-tg-chat"),
+        thread_id: val("cfg-tg-thread"),
+        timeout_seconds: num("cfg-tg-timeout", 10),
+      },
+      sync: {
+        interval_minutes: num("cfg-sync-interval", 5),
+        trigger_second: num("cfg-sync-sec", 1),
+        daily_reset_time: val("cfg-sync-reset") || "01:01:01",
+      },
+      ui: {
+        max_log_lines: num("cfg-ui-logs", 2000),
+      },
+    };
+
+    const st = document.getElementById("diag-status-label");
+    const saveBtn = document.getElementById("cfg-save-all-btn");
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const updated = await api("/api/config/services", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      populateConfigForm(updated);
+      st.textContent = "Pengaturan layanan disimpan & diterapkan langsung ke worker.";
+      st.className = "hint ok";
+    } catch (err) {
+      st.textContent = `Gagal menyimpan konfigurasi: ${err.message}`;
+      st.className = "hint error";
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  }
+
+  document.querySelectorAll("#page-diagnostics [data-cfg-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const cat = btn.dataset.cfgCat;
+      document.querySelectorAll("#page-diagnostics [data-cfg-cat]").forEach((b) => {
+        b.classList.toggle("active", b === btn);
+      });
+      document.querySelectorAll("#cfg-cards-grid .cfg-card").forEach((card) => {
+        const show = cat === "all" || card.dataset.cfgGroup === cat;
+        card.classList.toggle("is-hidden", !show);
+      });
+      refreshScrollTriggers();
+    });
+  });
+
+  document.getElementById("cfg-cards-grid")?.addEventListener("input", () => setCfgDirty(true));
+  document.getElementById("cfg-cards-grid")?.addEventListener("change", () => setCfgDirty(true));
+  document.getElementById("cfg-save-all-btn")?.addEventListener("click", saveAllServiceConfigs);
+  document.getElementById("diag-reload-btn")?.addEventListener("click", loadPublicConfig);
+
+  document.getElementById("cfg-tg-chat-select")?.addEventListener("change", (ev) => {
+    const opt = ev.target.options[ev.target.selectedIndex];
+    if (!opt || !opt.value) return;
+    document.getElementById("cfg-tg-chat").value = opt.dataset.chatId || "";
+    document.getElementById("cfg-tg-thread").value = opt.dataset.threadId || "";
+    setCfgDirty(true);
+  });
+
+  document.getElementById("diag-tg-detect-btn")?.addEventListener("click", async () => {
+    const st = document.getElementById("diag-status-label");
+    const sel = document.getElementById("cfg-tg-chat-select");
+    st.textContent = "Mendeteksi chat Telegram terbaru...";
+    st.className = "hint";
+    try {
+      const res = await api("/api/diagnostics/telegram-updates");
+      const chats = res.chats || [];
+      sel.innerHTML = `<option value="">-- Pilih Chat (${chats.length} terdeteksi) --</option>`;
+      for (const ch of chats) {
+        const opt = document.createElement("option");
+        opt.value = `${ch.chat_id}:${ch.thread_id || ""}`;
+        opt.dataset.chatId = ch.chat_id;
+        opt.dataset.threadId = ch.thread_id || "";
+        const thLabel = ch.thread_id ? ` [Topic ${ch.thread_id}]` : "";
+        opt.textContent = `${ch.title} (${ch.chat_id}${thLabel})`;
+        sel.appendChild(opt);
+      }
+      if (chats.length > 0 && !document.getElementById("cfg-tg-chat").value.trim()) {
+        document.getElementById("cfg-tg-chat").value = chats[0].chat_id;
+        document.getElementById("cfg-tg-thread").value = chats[0].thread_id || "";
+        setCfgDirty(true);
+      }
+      st.textContent = chats.length
+        ? `Ditemukan ${chats.length} chat Telegram. Pilih dari dropdown lalu Simpan.`
+        : "Belum ada pesan masuk ke bot. Kirim 1 pesan ke bot/grup Anda lalu klik Deteksi lagi.";
+      st.className = chats.length ? "hint ok" : "hint";
+    } catch (err) {
+      st.textContent = `Gagal deteksi Chat ID: ${err.message}`;
+      st.className = "hint error";
+    }
+  });
+
+  const diagModal = document.getElementById("diag-result-modal");
+  function closeDiagModal() {
+    diagModal?.classList.add("hidden");
+  }
+  document.getElementById("diag-modal-close-top")?.addEventListener("click", closeDiagModal);
+  document.getElementById("diag-modal-close-btn")?.addEventListener("click", closeDiagModal);
+  diagModal?.addEventListener("click", (ev) => {
+    if (ev.target === diagModal) closeDiagModal();
+  });
+
+  async function runDiag(endpoint, label, opts = {}) {
     const st = document.getElementById("diag-status-label");
     const box = document.getElementById("diag-detail-box");
+    const mTitle = document.getElementById("diag-modal-title");
+    const mPill = document.getElementById("diag-modal-pill");
+    const mMsg = document.getElementById("diag-modal-msg");
+    const mDetail = document.getElementById("diag-modal-detail");
+
     st.textContent = `Menguji ${label}...`;
     st.className = "hint";
     box.classList.add("hidden");
+
+    if (diagModal) {
+      mTitle.textContent = `Uji ${label}`;
+      mPill.textContent = "Sedang Proses...";
+      mPill.className = "pill pill-warn";
+      mMsg.textContent = `Menguji ${label}... Mohon tunggu.`;
+      mDetail.classList.add("hidden");
+      diagModal.classList.remove("hidden");
+    }
+
     try {
-      const res = await api(endpoint);
-      st.textContent = `[${res.ok ? "OK" : "Gagal"}] ${res.message}`;
-      st.className = res.ok ? "hint ok" : "hint error";
+      const res = await api(endpoint, opts);
+      const ok = Boolean(res.ok);
+      const msg = res.message || (ok ? "Koneksi berhasil." : "Uji gagal.");
+      st.textContent = `[${ok ? "OK" : "Gagal"}] ${msg}`;
+      st.className = ok ? "hint ok" : "hint error";
       if (res.detail) {
         box.textContent = res.detail;
         box.classList.remove("hidden");
       }
+      if (diagModal) {
+        mPill.textContent = ok ? "Sukses" : "Gagal";
+        mPill.className = ok ? "pill pill-ok" : "pill pill-err";
+        mMsg.textContent = msg;
+        if (res.detail) {
+          mDetail.textContent = res.detail;
+          mDetail.classList.remove("hidden");
+        }
+      }
     } catch (err) {
       st.textContent = `Error: ${err.message}`;
       st.className = "hint error";
+      if (diagModal) {
+        mPill.textContent = "Gagal";
+        mPill.className = "pill pill-err";
+        mMsg.textContent = `Error: ${err.message}`;
+      }
     }
   }
 
-  for (const [btnId, endpoint, label] of [
-    ["diag-db-btn", "/api/diagnostics/db", "koneksi database"],
-    ["diag-bpjs-btn", "/api/diagnostics/bpjs", "koneksi BPJS"],
-    ["diag-aplicares-btn", "/api/diagnostics/aplicares", "koneksi Aplicares"],
-    ["diag-satusehat-btn", "/api/diagnostics/satusehat", "koneksi Satu Sehat"],
-    ["diag-orthanc-btn", "/api/diagnostics/orthanc", "koneksi Orthanc"],
-    ["diag-mapping-btn", "/api/diagnostics/mapping", "mapping DB"],
+  for (const [btnId, endpoint, label, opts] of [
+    ["diag-db-btn", "/api/diagnostics/db", "koneksi database", {}],
+    ["diag-bpjs-btn", "/api/diagnostics/bpjs", "koneksi BPJS", {}],
+    ["diag-aplicares-btn", "/api/diagnostics/aplicares", "koneksi Aplicares", {}],
+    ["diag-satusehat-btn", "/api/diagnostics/satusehat", "koneksi Satu Sehat", {}],
+    ["diag-orthanc-btn", "/api/diagnostics/orthanc", "koneksi Orthanc", {}],
+    ["diag-evolution-btn", "/api/diagnostics/evolution", "koneksi Evolution WA", {}],
+    ["diag-wa-alert-btn", "/api/wa-report/test-alert", "alert Telegram WA", { method: "POST" }],
+    ["diag-mapping-btn", "/api/diagnostics/mapping", "mapping DB", {}],
   ]) {
-    document.getElementById(btnId).addEventListener("click", () => runDiag(endpoint, label));
+    document.getElementById(btnId)?.addEventListener("click", () => runDiag(endpoint, label, opts));
   }
 
   // Server BPJS Panels (Dashboard, Pendaftaran, Jadwal HFIS)
@@ -1307,6 +1567,18 @@
       document.getElementById("ap-metric-diff").textContent = counts.perlu_sync ?? 0;
       document.getElementById("ap-metric-unmatched").textContent =
         (counts.belum_di_bpjs ?? 0) + (counts.hanya_di_bpjs ?? 0);
+
+      let totalTt = 0;
+      let kosongTt = 0;
+      for (const item of cachedAplicaresItems) {
+        if (!item.in_local) continue;
+        totalTt += Number(item.kapasitas_rs || 0);
+        kosongTt += Number(item.tersedia_rs || 0);
+      }
+      const terisiTt = Math.max(0, totalTt - kosongTt);
+      document.getElementById("ap-tt-total").textContent = totalTt;
+      document.getElementById("ap-tt-kosong").textContent = kosongTt;
+      document.getElementById("ap-tt-terisi").textContent = terisiTt;
 
       const optSel = document.getElementById("ap-form-option");
       optSel.innerHTML =

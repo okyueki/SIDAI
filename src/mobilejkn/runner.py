@@ -23,6 +23,8 @@ from mobilejkn.satusehat.repository import SatuSehatRepository
 from mobilejkn.services.aplicares_sync import AplicaresSyncEngine, AplicaresSyncSummary
 from mobilejkn.services.mwl_sync import MwlSyncEngine, MwlSyncSummary
 from mobilejkn.services.satusehat_sync import SatuSehatSyncEngine, SatuSehatSyncSummary
+from mobilejkn.services.wa_report_engine import WaReportEngine
+from mobilejkn.services.wa_state import WaStateStore, resolve_wa_state_db_path
 from mobilejkn.services.scheduler import (
     parse_reset_time,
     seconds_until_next_sync,
@@ -30,6 +32,7 @@ from mobilejkn.services.scheduler import (
     should_trigger_sync,
 )
 from mobilejkn.services.sync_engine import MobileJknSyncEngine, SyncEvent, SyncSummary
+from mobilejkn.whatsapp import EvolutionClient, TelegramAlertClient
 
 logger = logging.getLogger("mobilejkn.runner")
 
@@ -70,6 +73,8 @@ class SyncRunner:
         self._ss_lock = threading.RLock()
         self._ss_wake_event = threading.Event()
         self._ss_thread: threading.Thread | None = None
+        self._wa_wake_event = threading.Event()
+        self._wa_thread: threading.Thread | None = None
 
         self._is_syncing = False
         self._is_aplicares_syncing = False
@@ -142,6 +147,19 @@ class SyncRunner:
             allergy_mapping_path=config.satusehat.allergy_mapping_path.strip() or None,
             orthanc_client=self._orthanc_client,
         )
+        # Isolated DB manager, SQLite state, and Evolution/Telegram clients for WA daily report.
+        self._wa_db: DatabaseManager | None = DatabaseManager(config.database)
+        self._wa_state: WaStateStore = WaStateStore(
+            resolve_wa_state_db_path(config.evolution.state_db_path)
+        )
+        self._wa_evolution: EvolutionClient = EvolutionClient(config.evolution)
+        self._wa_alert: TelegramAlertClient = TelegramAlertClient(config.telegram)
+        self._wa_engine: WaReportEngine | None = WaReportEngine(
+            self._wa_db,
+            self._wa_state,
+            self._wa_evolution,
+            self._wa_alert,
+        )
 
     def _has_satusehat_credentials(self) -> bool:
         ss = self._config.satusehat
@@ -151,6 +169,94 @@ class SyncRunner:
     def config(self) -> AppConfig:
         with self._lock:
             return self._config
+
+    def apply_runtime_config(self, new_config: AppConfig) -> None:
+        """Apply updated non-secret runtime configuration and start newly enabled workers."""
+        old_to_close: list[Any] = []
+        with self._lock, self._ss_lock:
+            self._config = new_config
+            new_maxlen = max(1, int(new_config.ui.max_log_lines))
+            if self._logs.maxlen != new_maxlen:
+                self._logs = deque(self._logs, maxlen=new_maxlen)
+            if self._ss_logs.maxlen != new_maxlen:
+                self._ss_logs = deque(self._ss_logs, maxlen=new_maxlen)
+
+            in_main_cycle = self._is_syncing or self._is_aplicares_syncing or self._is_mwl_syncing
+            if not in_main_cycle and self._db is not None and self._repo is not None:
+                old_to_close.extend([self._client, self._aplicares_client])
+                self._client = MobileJknClient(new_config.bpjs)
+                self._engine = MobileJknSyncEngine(self._repo, self._client)
+                self._aplicares_client = AplicaresClient(new_config.aplicares)
+                self._aplicares_engine = AplicaresSyncEngine(
+                    self._repo,
+                    self._aplicares_client,
+                    kode_ppk=new_config.aplicares.kode_ppk,
+                    update_local_table=new_config.aplicares.update_local_table,
+                    availability_mode=new_config.aplicares.availability_mode,
+                )
+                self._mwl_engine = MwlSyncEngine(self._db, new_config.mwl)
+
+            if not self._is_satusehat_syncing and self._ss_repo is not None:
+                old_to_close.extend([self._ss_client, self._orthanc_client, self._ss_engine])
+                self._ss_client = SatuSehatClient(new_config.satusehat)
+                self._orthanc_client = OrthancClient(new_config.orthanc)
+                state_db_path = new_config.satusehat.state_db_path.strip() or (
+                    "/app/data/satusehat_state.db" if Path("/app/data").is_dir() else ""
+                )
+                self._ss_engine = SatuSehatSyncEngine(
+                    self._ss_repo,
+                    self._ss_client,
+                    organization_id=new_config.satusehat.organization_id,
+                    max_workers=new_config.satusehat.max_workers,
+                    sync_medication_master=new_config.satusehat.sync_medication_master,
+                    require_paid_for_encounter=new_config.satusehat.require_paid_for_encounter,
+                    state_db_path=state_db_path or None,
+                    allergy_mapping_path=new_config.satusehat.allergy_mapping_path.strip() or None,
+                    orthanc_client=self._orthanc_client,
+                )
+
+            old_to_close.extend([self._wa_evolution, self._wa_alert])
+            self._wa_evolution = EvolutionClient(new_config.evolution)
+            self._wa_alert = TelegramAlertClient(new_config.telegram)
+            if self._wa_db is not None:
+                self._wa_engine = WaReportEngine(
+                    self._wa_db,
+                    self._wa_state,
+                    self._wa_evolution,
+                    self._wa_alert,
+                )
+
+            main_alive = self._thread is not None and self._thread.is_alive()
+            if main_alive and new_config.satusehat.enabled and self._has_satusehat_credentials():
+                if self._ss_thread is None or not self._ss_thread.is_alive():
+                    self._ss_wake_event.clear()
+                    self._ss_thread = threading.Thread(
+                        target=self._run_satusehat_loop,
+                        name="satusehat-sync-runner",
+                        daemon=True,
+                    )
+                    self._ss_thread.start()
+
+            if main_alive and new_config.evolution.enabled:
+                if self._wa_thread is None or not self._wa_thread.is_alive():
+                    self._wa_wake_event.clear()
+                    self._wa_thread = threading.Thread(
+                        target=self._run_wa_loop,
+                        name="wa-report-runner",
+                        daemon=True,
+                    )
+                    self._wa_thread.start()
+
+            self._bump_state_locked()
+
+        for old_obj in old_to_close:
+            if old_obj is not None:
+                with suppress(Exception):
+                    old_obj.close()
+
+        self._wake_event.set()
+        self._ss_wake_event.set()
+        self._wa_wake_event.set()
 
     @property
     def state_seq(self) -> int:
@@ -617,18 +723,32 @@ class SyncRunner:
                 )
                 self._ss_thread.start()
 
+            if self._config.evolution.enabled and (
+                self._wa_thread is None or not self._wa_thread.is_alive()
+            ):
+                self._stop_requested = False
+                self._wa_wake_event.clear()
+                self._wa_thread = threading.Thread(
+                    target=self._run_wa_loop,
+                    name="wa-report-runner",
+                    daemon=True,
+                )
+                self._wa_thread.start()
+
     def stop(self, timeout_seconds: float = 10.0) -> bool:
         """Request graceful stop and wait up to ``timeout_seconds`` for threads to exit."""
         with self._lock:
             self._stop_requested = True
             thread = self._thread
             ss_thread = self._ss_thread
+            wa_thread = self._wa_thread
             self._bump_state_locked()
         self._wake_event.set()
         self._ss_wake_event.set()
+        self._wa_wake_event.set()
 
         alive = False
-        for th in (thread, ss_thread):
+        for th in (thread, ss_thread, wa_thread):
             if th is not None and th.is_alive():
                 th.join(timeout=max(0.0, timeout_seconds))
                 if th.is_alive():
@@ -640,6 +760,7 @@ class SyncRunner:
                 self._status = "Nonaktif"
                 self._thread = None
                 self._ss_thread = None
+                self._wa_thread = None
                 self._bump_state_locked()
         return not alive
 
@@ -661,6 +782,9 @@ class SyncRunner:
             ss_client = self._ss_client
             orthanc_client = self._orthanc_client
             ss_engine = self._ss_engine
+            wa_db = self._wa_db
+            wa_evolution = self._wa_evolution
+            wa_alert = self._wa_alert
             self._db = None
             self._client = None
             self._aplicares_client = None
@@ -673,7 +797,20 @@ class SyncRunner:
             self._ss_client = None
             self._orthanc_client = None
             self._ss_engine = None
-        for obj in (db, client, aplicares_client, ss_db, ss_client, orthanc_client, ss_engine):
+            self._wa_db = None
+            self._wa_engine = None
+        for obj in (
+            db,
+            client,
+            aplicares_client,
+            ss_db,
+            ss_client,
+            orthanc_client,
+            ss_engine,
+            wa_db,
+            wa_evolution,
+            wa_alert,
+        ):
             if obj is not None:
                 with suppress(Exception):
                     obj.close()
@@ -903,3 +1040,70 @@ class SyncRunner:
 
             if self._wait_next_tick(self._ss_wake_event, now):
                 break
+
+    @property
+    def wa_state(self) -> WaStateStore:
+        with self._lock:
+            return self._wa_state
+
+    @property
+    def wa_evolution(self) -> EvolutionClient:
+        with self._lock:
+            return self._wa_evolution
+
+    @property
+    def wa_alert(self) -> TelegramAlertClient:
+        with self._lock:
+            return self._wa_alert
+
+    @property
+    def wa_engine(self) -> WaReportEngine | None:
+        with self._lock:
+            return self._wa_engine
+
+    def wake_wa_worker(self) -> None:
+        self._wa_wake_event.set()
+
+    def _run_wa_loop(self) -> None:
+        while True:
+            with self._lock:
+                if self._stop_requested or not self._config.evolution.enabled:
+                    break
+                paused = self._paused
+                engine = self._wa_engine
+
+            now = self._now_provider()
+            if not paused and engine is not None:
+                try:
+                    res = engine.run_scheduled_tick(now)
+                    action = res.get("action")
+                    if action == "sent":
+                        self.record_sync_event(
+                            SyncEvent(
+                                level="success",
+                                message=f"Laporan WA harian {res.get('report_date')} terkirim ke grup.",
+                                timestamp=now,
+                                category="wareport",
+                            )
+                        )
+                    elif action in {"failed", "missed", "blocked_preflight", "blocked_data"}:
+                        self.record_sync_event(
+                            SyncEvent(
+                                level="warning",
+                                message=f"Laporan WA ({action}): {res.get('reason', '-')}",
+                                timestamp=now,
+                                category="wareport",
+                            )
+                        )
+                except Exception as exc:
+                    self.record_sync_event(
+                        SyncEvent(
+                            level="error",
+                            message=f"Worker Laporan WA error: {exc}",
+                            timestamp=now,
+                            category="wareport",
+                        )
+                    )
+
+            self._wa_wake_event.wait(timeout=15.0)
+            self._wa_wake_event.clear()

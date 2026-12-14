@@ -1067,3 +1067,368 @@ tbody tr.selected {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* --- Laporan WA Interactive UI (Light Clinical System) --- */
+#page-wareport .metric-value {
+  font-size: 20px;
+  word-break: break-word;
+}
+
+.wa-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 16px 18px;
+}
+
+.wa-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wa-card-head h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.wa-subpage {
+  display: none;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wa-subpage.active {
+  display: flex;
+}
+
+.wa-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.wa-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+}
+
+.wa-form-grid .form-field input:not([type="checkbox"]),
+.wa-form-grid .form-field select,
+#page-wareport textarea {
+  width: 100%;
+  background: #ffffff;
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+
+#page-wareport textarea:focus {
+  border-color: var(--action);
+  box-shadow: 0 0 0 3px var(--action-soft);
+  outline: none;
+}
+
+.wa-form-full {
+  grid-column: 1 / -1;
+}
+
+.wa-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 12px;
+}
+
+.wa-chip {
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 999px;
+  border: 1px solid rgba(11, 110, 117, 0.28);
+  background: var(--action-soft);
+  color: var(--action);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), transform 90ms var(--ease);
+}
+
+.wa-chip:hover {
+  background: rgba(11, 110, 117, 0.2);
+}
+
+.wa-chip:active {
+  transform: scale(0.97);
+}
+
+.wa-bubble-wrap {
+  background: #efeae2;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 14px;
+  max-height: 480px;
+  overflow-y: auto;
+}
+
+.wa-bubble {
+  background: #d9fdd3;
+  color: #111b21;
+  border: 1px solid rgba(17, 27, 33, 0.08);
+  border-radius: 8px 8px 2px 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  margin-bottom: 10px;
+}
+
+.wa-bubble:last-child {
+  margin-bottom: 0;
+}
+
+.wa-bubble-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #54656f;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(17, 27, 33, 0.1);
+  padding-bottom: 4px;
+}
+
+.wa-days-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.wa-day-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-alt);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wa-day-pill:has(input:checked) {
+  border-color: var(--action);
+  background: var(--action-soft);
+  color: var(--action);
+}
+
+@media (max-width: 900px) {
+  .wa-two-col,
+  .wa-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* --- Diagnostik & Config Redesign (Emil Design Eng + Clinical System) --- */
+.cfg-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.cfg-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 15px 17px;
+  transition: border-color 160ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.cfg-card.is-hidden {
+  display: none;
+}
+
+.cfg-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cfg-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cfg-card-title h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.cfg-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cfg-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.cfg-form-grid .form-field input:not([type="checkbox"]),
+.cfg-form-grid .form-field select {
+  width: 100%;
+}
+
+.cfg-form-full {
+  grid-column: 1 / -1;
+}
+
+.cfg-secret-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.cfg-secret-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.cfg-secret-pill.is-ok {
+  color: var(--ok-fg);
+  background: var(--ok-bg);
+  border-color: rgba(22, 163, 74, 0.25);
+}
+
+.cfg-secret-pill.is-empty {
+  color: var(--warn-fg);
+  background: var(--warn-bg);
+  border-color: rgba(217, 119, 6, 0.25);
+}
+
+/* Tactile iOS-style toggle switch (--ease-out) */
+.ui-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.ui-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.ui-switch-track {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background-color 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.ui-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.24);
+  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1), width 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.ui-switch input:checked + .ui-switch-track {
+  background: var(--action);
+}
+
+.ui-switch input:checked + .ui-switch-track .ui-switch-thumb {
+  transform: translateX(18px);
+}
+
+.ui-switch:active .ui-switch-thumb {
+  width: 21px;
+}
+
+.ui-switch:active input:checked + .ui-switch-track .ui-switch-thumb {
+  transform: translateX(15px);
+}
+
+.ui-switch input:focus-visible + .ui-switch-track {
+  box-shadow: 0 0 0 3px var(--action-soft);
+}
+
+.cfg-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
+}
+
+.cfg-save-bar.is-dirty {
+  border-color: var(--action);
+  background: #f0fdfa;
+}
+
+@media (max-width: 960px) {
+  .cfg-grid,
+  .cfg-form-grid {
+    grid-template-columns: 1fr;
+  }
+}

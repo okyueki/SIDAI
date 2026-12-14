@@ -9,11 +9,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=0.4.0">
+  <link rel="stylesheet" href="/styles.css?v=0.6.0">
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
-  <script defer src="/app.js?v=0.4.0"></script>
+  <script defer src="/app.js?v=0.5.2"></script>
   <script defer src="/dbsync.js?v=0.1.0"></script>
+  <script defer src="/wareport.js?v=0.2.1"></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Lewati ke konten utama</a>
@@ -71,6 +72,10 @@
         <button class="nav-btn" data-page="diagnostics">
           <span class="nav-index">09</span>
           <span>Diagnostik &amp; Config</span>
+        </button>
+        <button class="nav-btn" data-page="wareport">
+          <span class="nav-index">10</span>
+          <span>Laporan WA</span>
         </button>
       </nav>
 
@@ -382,54 +387,409 @@
             </div>
           </section>
 
-          <!-- DIAGNOSTICS & READ-ONLY CONFIG PAGE -->
+          <!-- DIAGNOSTICS & CONFIG PAGE -->
           <section id="page-diagnostics" class="page" aria-label="Diagnostik dan Konfigurasi">
             <div class="card toolbar">
-              <button id="diag-db-btn" class="btn" type="button">Test Koneksi DB</button>
-              <button id="diag-bpjs-btn" class="btn" type="button">Test Koneksi BPJS</button>
-              <button id="diag-aplicares-btn" class="btn" type="button">Test Koneksi Aplicares</button>
-              <button id="diag-satusehat-btn" class="btn" type="button">Test Koneksi Satu Sehat</button>
-              <button id="diag-orthanc-btn" class="btn" type="button">Test Koneksi Orthanc</button>
-              <button id="diag-mapping-btn" class="btn btn-primary" type="button">Cek Mapping DB</button>
+              <button id="diag-mapping-btn" class="btn" type="button">Cek Mapping DB Khanza</button>
+              <button id="diag-reload-btn" class="btn" type="button">Muat Ulang Config</button>
               <div class="spacer"></div>
-              <span id="diag-status-label" class="hint">Konfigurasi dikelola via file mount / ENV Docker (read-only).</span>
+              <span id="diag-status-label" class="hint" aria-live="polite">Pengaturan non-rahasia disimpan di /app/data/service_overrides.json. Secret tetap di config.json / .env.</span>
             </div>
 
             <pre id="diag-detail-box" class="card diag-box hidden"></pre>
 
-            <div class="diag-grid">
-              <div class="card section-box">
-                <h3>Database MySQL (Khanza HMS)</h3>
-                <dl id="cfg-db-list" class="kv-list"></dl>
+            <div class="tabs" role="tablist" aria-label="Kategori Layanan">
+              <button type="button" class="tab-btn active" data-cfg-cat="all">Semua Layanan (10)</button>
+              <button type="button" class="tab-btn" data-cfg-cat="bpjs">BPJS &amp; Database</button>
+              <button type="button" class="tab-btn" data-cfg-cat="radiologi">Satu Sehat &amp; Radiologi</button>
+              <button type="button" class="tab-btn" data-cfg-cat="system">WhatsApp &amp; Sistem</button>
+            </div>
+
+            <div class="cfg-grid" id="cfg-cards-grid">
+              <!-- 1. Database MySQL -->
+              <div class="cfg-card" data-cfg-group="bpjs">
+                <div class="cfg-card-head">
+                  <div class="cfg-card-title">
+                    <h3>1. Database MySQL (Khanza HMS)</h3>
+                    <span class="pill pill-ok">Wajib</span>
+                  </div>
+                  <div class="cfg-card-actions">
+                    <button id="diag-db-btn" class="btn btn-sm" type="button">Test DB</button>
+                  </div>
+                </div>
+                <div class="cfg-form-grid">
+                  <div class="form-field">
+                    <label>Host / Port</label>
+                    <input type="text" id="cfg-db-hostport" readonly>
+                  </div>
+                  <div class="form-field">
+                    <label>Database / User</label>
+                    <input type="text" id="cfg-db-nameuser" readonly>
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-db-timeout">Connect Timeout (detik)</label>
+                    <input type="number" id="cfg-db-timeout" min="1" value="10">
+                  </div>
+                </div>
+                <div id="cfg-db-secrets" class="cfg-secret-bar"></div>
               </div>
-              <div class="card section-box">
-                <h3>BPJS Mobile JKN Antrean RS</h3>
-                <dl id="cfg-bpjs-list" class="kv-list"></dl>
+
+              <!-- 2. BPJS Mobile JKN -->
+              <div class="cfg-card" data-cfg-group="bpjs">
+                <div class="cfg-card-head">
+                  <div class="cfg-card-title">
+                    <h3>2. BPJS Mobile JKN Antrean RS</h3>
+                    <span id="cfg-bpjs-env-pill" class="pill pill-neutral">DEV</span>
+                  </div>
+                  <div class="cfg-card-actions">
+                    <button id="diag-bpjs-btn" class="btn btn-sm" type="button">Test BPJS</button>
+                  </div>
+                </div>
+                <div class="cfg-form-grid">
+                  <div class="form-field cfg-form-full">
+                    <label for="cfg-bpjs-url">Base URL Antrean RS (config.json / .env)</label>
+                    <input type="text" id="cfg-bpjs-url" readonly>
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-bpjs-timeout">Timeout (detik)</label>
+                    <input type="number" id="cfg-bpjs-timeout" min="1" value="15">
+                  </div>
+                  <div class="form-field" style="justify-content:end;">
+                    <label class="inline-check"><input type="checkbox" id="cfg-bpjs-ssl"> Verify SSL</label>
+                  </div>
+                </div>
+                <div id="cfg-bpjs-secrets" class="cfg-secret-bar"></div>
               </div>
-              <div class="card section-box">
-                <h3>BPJS Aplicares (Ketersediaan Kamar)</h3>
-                <dl id="cfg-aplicares-list" class="kv-list"></dl>
+
+              <!-- 3. BPJS Aplicares -->
+              <div class="cfg-card" data-cfg-group="bpjs">
+                <div class="cfg-card-head">
+                  <div class="cfg-card-title">
+                    <h3>3. BPJS Aplicares Bed</h3>
+                  </div>
+                  <div class="cfg-card-actions">
+                    <button id="diag-aplicares-btn" class="btn btn-sm" type="button">Test Aplicares</button>
+                    <label class="ui-switch" title="Aktifkan/nonaktifkan auto-sync Aplicares">
+                      <input type="checkbox" id="cfg-ap-enabled">
+                      <span class="ui-switch-track"><span class="ui-switch-thumb"></span></span>
+                      <span class="ui-switch-text">Auto</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="cfg-form-grid">
+                  <div class="form-field cfg-form-full">
+                    <label for="cfg-ap-url">Base URL Aplicares (config.json / .env)</label>
+                    <input type="text" id="cfg-ap-url" readonly>
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-ap-ppk">Kode PPK (kosong = auto DB)</label>
+                    <input type="text" id="cfg-ap-ppk">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-ap-interval">Interval Sync (menit)</label>
+                    <input type="number" id="cfg-ap-interval" min="1" value="60">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-ap-mode">Mode Ketersediaan</label>
+                    <select id="cfg-ap-mode">
+                      <option value="khanza_service">khanza_service</option>
+                      <option value="mixed">mixed</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-ap-timeout">Timeout (detik)</label>
+                    <input type="number" id="cfg-ap-timeout" min="1" value="15">
+                  </div>
+                  <div class="form-field">
+                    <label class="inline-check"><input type="checkbox" id="cfg-ap-local"> Update Tabel Lokal</label>
+                  </div>
+                  <div class="form-field">
+                    <label class="inline-check"><input type="checkbox" id="cfg-ap-ssl"> Verify SSL</label>
+                  </div>
+                </div>
+                <div id="cfg-ap-secrets" class="cfg-secret-bar"></div>
               </div>
-              <div class="card section-box">
-                <h3>Kemenkes Satu Sehat (FHIR R4)</h3>
-                <dl id="cfg-satusehat-list" class="kv-list"></dl>
+
+              <!-- 4. Kemenkes Satu Sehat -->
+              <div class="cfg-card" data-cfg-group="radiologi">
+                <div class="cfg-card-head">
+                  <div class="cfg-card-title">
+                    <h3>4. Kemenkes Satu Sehat (FHIR R4)</h3>
+                  </div>
+                  <div class="cfg-card-actions">
+                    <button id="diag-satusehat-btn" class="btn btn-sm" type="button">Test Satu Sehat</button>
+                    <label class="ui-switch" title="Aktifkan/nonaktifkan worker Satu Sehat">
+                      <input type="checkbox" id="cfg-ss-enabled">
+                      <span class="ui-switch-track"><span class="ui-switch-thumb"></span></span>
+                      <span class="ui-switch-text">Auto</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="cfg-form-grid">
+                  <div class="form-field cfg-form-full">
+                    <label for="cfg-ss-auth">Auth URL (config.json / .env)</label>
+                    <input type="text" id="cfg-ss-auth" readonly>
+                  </div>
+                  <div class="form-field cfg-form-full">
+                    <label for="cfg-ss-fhir">FHIR URL (config.json / .env)</label>
+                    <input type="text" id="cfg-ss-fhir" readonly>
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-ss-fast">Fast Interval (menit)</label>
+                    <input type="number" id="cfg-ss-fast" min="1" value="4">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-ss-batch">Batch Interval (menit)</label>
+                    <input type="number" id="cfg-ss-batch" min="1" value="240">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-ss-workers">Max Workers (1-16)</label>
+                    <input type="number" id="cfg-ss-workers" min="1" max="16" value="2">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-ss-rps">Max Req/Detik (0=bebas)</label>
+                    <input type="number" id="cfg-ss-rps" min="0" max="100" value="4">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-ss-timeout">Timeout (detik)</label>
+                    <input type="number" id="cfg-ss-timeout" min="1" value="15">
+                  </div>
+                  <div class="form-field" style="justify-content:end;">
+                    <label class="inline-check"><input type="checkbox" id="cfg-ss-startup"> Run on Startup</label>
+                  </div>
+                  <div class="form-field">
+                    <label class="inline-check"><input type="checkbox" id="cfg-ss-med"> Sync Master Obat</label>
+                  </div>
+                  <div class="form-field">
+                    <label class="inline-check"><input type="checkbox" id="cfg-ss-paid"> Wajib Lunas Encounter</label>
+                  </div>
+                  <div class="form-field">
+                    <label class="inline-check"><input type="checkbox" id="cfg-ss-ssl"> Verify SSL</label>
+                  </div>
+                </div>
+                <div id="cfg-ss-secrets" class="cfg-secret-bar"></div>
               </div>
-              <div class="card section-box">
-                <h3>Orthanc PACS / DICOM Router</h3>
-                <dl id="cfg-orthanc-list" class="kv-list"></dl>
+
+              <!-- 5. Orthanc PACS / DICOM Router -->
+              <div class="cfg-card" data-cfg-group="radiologi">
+                <div class="cfg-card-head">
+                  <div class="cfg-card-title">
+                    <h3>5. Orthanc &amp; DICOM Router</h3>
+                  </div>
+                  <div class="cfg-card-actions">
+                    <button id="diag-orthanc-btn" class="btn btn-sm" type="button">Test Orthanc</button>
+                    <label class="ui-switch" title="Aktifkan/nonaktifkan Orthanc & DICOM Router">
+                      <input type="checkbox" id="cfg-or-enabled">
+                      <span class="ui-switch-track"><span class="ui-switch-thumb"></span></span>
+                      <span class="ui-switch-text">Auto</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="cfg-form-grid">
+                  <div class="form-field">
+                    <label for="cfg-or-url">Orthanc URL (config.json / .env)</label>
+                    <input type="text" id="cfg-or-url" placeholder="http://192.168.x.x" readonly>
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-or-port">Port (config.json / .env)</label>
+                    <input type="number" id="cfg-or-port" min="1" max="65535" value="8042" readonly>
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-or-modality">Modality Tujuan</label>
+                    <input type="text" id="cfg-or-modality" value="DICOMROUTER">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-or-timeout">Timeout (detik)</label>
+                    <input type="number" id="cfg-or-timeout" min="1" value="15">
+                  </div>
+                  <div class="form-field">
+                    <label class="inline-check"><input type="checkbox" id="cfg-or-acsn"> Auto Update ACSN</label>
+                  </div>
+                  <div class="form-field">
+                    <label class="inline-check"><input type="checkbox" id="cfg-or-ssl"> Verify SSL</label>
+                  </div>
+                </div>
+                <p class="hint" style="margin:8px 0 0;">Catatan: Auto-forwarding DICOM Router berjalan bersama worker Satu Sehat.</p>
+                <div id="cfg-orthanc-list" class="cfg-secret-bar"></div>
               </div>
-              <div class="card section-box">
-                <h3>Modality Worklist (Orthanc MWL)</h3>
-                <dl id="cfg-mwl-list" class="kv-list"></dl>
+
+              <!-- 6. Modality Worklist (MWL) -->
+              <div class="cfg-card" data-cfg-group="radiologi">
+                <div class="cfg-card-head">
+                  <div class="cfg-card-title">
+                    <h3>6. Modality Worklist (MWL)</h3>
+                  </div>
+                  <div class="cfg-card-actions">
+                    <label class="ui-switch" title="Aktifkan/nonaktifkan generator .wl MWL">
+                      <input type="checkbox" id="cfg-mwl-enabled">
+                      <span class="ui-switch-track"><span class="ui-switch-thumb"></span></span>
+                      <span class="ui-switch-text">Auto</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="cfg-form-grid">
+                  <div class="form-field cfg-form-full">
+                    <label for="cfg-mwl-dir">Folder Worklist (.wl)</label>
+                    <input type="text" id="cfg-mwl-dir">
+                  </div>
+                  <div class="form-field cfg-form-full">
+                    <label for="cfg-mwl-aetpath">Path Mapping AET JSON</label>
+                    <input type="text" id="cfg-mwl-aetpath">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-mwl-aet">Default AET</label>
+                    <input type="text" id="cfg-mwl-aet">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-mwl-interval">Interval (menit)</label>
+                    <input type="number" id="cfg-mwl-interval" min="1" value="2">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-mwl-lookback">Lookback (hari)</label>
+                    <input type="number" id="cfg-mwl-lookback" min="0" value="1">
+                  </div>
+                </div>
               </div>
-              <div class="card section-box">
-                <h3>DB Sync &amp; Backup</h3>
-                <dl id="cfg-dbsync-list" class="kv-list"></dl>
+
+              <!-- 7. DB Sync & Backup -->
+              <div class="cfg-card" data-cfg-group="system">
+                <div class="cfg-card-head">
+                  <div class="cfg-card-title">
+                    <h3>7. DB Sync &amp; Backup</h3>
+                  </div>
+                  <div class="cfg-card-actions">
+                    <label class="ui-switch" title="Dikelola via config.json / .env">
+                      <input type="checkbox" id="cfg-dbs-enabled" disabled>
+                      <span class="ui-switch-track"><span class="ui-switch-thumb"></span></span>
+                      <span class="ui-switch-text">ENV</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="cfg-form-grid">
+                  <div class="form-field cfg-form-full">
+                    <label for="cfg-dbs-hosts">Allowed DB Hosts (config.json / .env)</label>
+                    <input type="text" id="cfg-dbs-hosts" readonly>
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-dbs-timeout">Backup Timeout (detik)</label>
+                    <input type="number" id="cfg-dbs-timeout" min="1" value="3600">
+                  </div>
+                  <div class="form-field" style="justify-content:end;">
+                    <label class="inline-check"><input type="checkbox" id="cfg-dbs-write" disabled> Izinkan Tulis (ENV)</label>
+                  </div>
+                  <div class="form-field">
+                    <label class="inline-check"><input type="checkbox" id="cfg-dbs-safe" disabled> Paksa Mode Aman (ENV)</label>
+                  </div>
+                </div>
+                <div id="cfg-dbsync-list" class="cfg-secret-bar"></div>
               </div>
-              <div class="card section-box">
-                <h3>Jadwal Sinkronisasi &amp; Log</h3>
-                <dl id="cfg-sync-list" class="kv-list"></dl>
+
+              <!-- 8. Evolution WhatsApp API -->
+              <div class="cfg-card" data-cfg-group="system">
+                <div class="cfg-card-head">
+                  <div class="cfg-card-title">
+                    <h3>8. Evolution WhatsApp API</h3>
+                  </div>
+                  <div class="cfg-card-actions">
+                    <button id="diag-evolution-btn" class="btn btn-sm" type="button">Test WA</button>
+                    <label class="ui-switch" title="Aktifkan/nonaktifkan worker Evolution WhatsApp">
+                      <input type="checkbox" id="cfg-evo-enabled">
+                      <span class="ui-switch-track"><span class="ui-switch-thumb"></span></span>
+                      <span class="ui-switch-text">Aktif</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="cfg-form-grid">
+                  <div class="form-field cfg-form-full">
+                    <label for="cfg-evo-url">Base URL Evolution API (config.json / .env)</label>
+                    <input type="text" id="cfg-evo-url" placeholder="http://192.168.10.44:8090" readonly>
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-evo-instance">Instance Name</label>
+                    <input type="text" id="cfg-evo-instance" placeholder="cobawa">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-evo-timeout">Timeout (detik)</label>
+                    <input type="number" id="cfg-evo-timeout" min="1" value="20">
+                  </div>
+                  <div class="form-field">
+                    <label class="inline-check"><input type="checkbox" id="cfg-evo-ssl"> Verify SSL</label>
+                  </div>
+                </div>
+                <div id="cfg-evo-secrets" class="cfg-secret-bar"></div>
               </div>
+
+              <!-- 9. Telegram Bot & Notifikasi -->
+              <div class="cfg-card" data-cfg-group="system">
+                <div class="cfg-card-head">
+                  <div class="cfg-card-title">
+                    <h3>9. Telegram Bot &amp; Notifikasi</h3>
+                  </div>
+                  <div class="cfg-card-actions">
+                    <button id="diag-tg-detect-btn" class="btn btn-sm" type="button">Deteksi Chat ID</button>
+                    <button id="diag-wa-alert-btn" class="btn btn-sm" type="button">Test Telegram</button>
+                    <label class="ui-switch" title="Aktifkan/nonaktifkan integrasi Telegram">
+                      <input type="checkbox" id="cfg-tg-enabled">
+                      <span class="ui-switch-track"><span class="ui-switch-thumb"></span></span>
+                      <span class="ui-switch-text">Aktif</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="cfg-form-grid">
+                  <div class="form-field cfg-form-full">
+                    <label for="cfg-tg-chat-select">Pilih Chat Terdeteksi (klik Deteksi Chat ID)</label>
+                    <select id="cfg-tg-chat-select">
+                      <option value="">-- Kirim pesan ke bot/grup, lalu klik Deteksi Chat ID --</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-tg-chat">Telegram Chat ID</label>
+                    <input type="text" id="cfg-tg-chat" placeholder="-100xxxxxxxxxx">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-tg-thread">Thread / Topic ID (opsional)</label>
+                    <input type="text" id="cfg-tg-thread">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-tg-timeout">Timeout (detik)</label>
+                    <input type="number" id="cfg-tg-timeout" min="1" value="10">
+                  </div>
+                </div>
+                <p class="hint" style="margin:8px 0 0;">Tip: Buat bot di @BotFather, isi <code>telegram.bot_token</code> di config.json / .env, kirim 1 pesan ke bot/grup, lalu klik <strong>Deteksi Chat ID</strong>.</p>
+                <div id="cfg-tg-secrets" class="cfg-secret-bar"></div>
+              </div>
+
+              <!-- 10. Jadwal Sinkronisasi Utama & UI -->
+              <div class="cfg-card" data-cfg-group="system">
+                <div class="cfg-card-head">
+                  <div class="cfg-card-title">
+                    <h3>10. Jadwal Sync Utama &amp; UI</h3>
+                  </div>
+                </div>
+                <div class="cfg-form-grid">
+                  <div class="form-field">
+                    <label for="cfg-sync-interval">Interval Sync MJKN (menit)</label>
+                    <input type="number" id="cfg-sync-interval" min="1" value="5">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-sync-sec">Detik Trigger (0-59)</label>
+                    <input type="number" id="cfg-sync-sec" min="0" max="59" value="1">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-sync-reset">Jam Reset Harian (HH:MM:SS)</label>
+                    <input type="text" id="cfg-sync-reset" value="01:01:01">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-ui-logs">Maks Baris Log</label>
+                    <input type="number" id="cfg-ui-logs" min="1" value="2000">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="cfg-save-bar" class="cfg-save-bar">
+              <span id="cfg-dirty-label" class="hint">Semua pengaturan tersinkron. Secret kunci hanya bisa diubah via config.json / .env.</span>
+              <button id="cfg-save-all-btn" class="btn btn-primary" type="button">Simpan Semua Pengaturan</button>
             </div>
           </section>
 
@@ -466,6 +826,12 @@
                 <span id="ap-metric-unmatched" class="metric-value mono">0</span>
                 <span class="metric-sub">Belum ada di salah satu sisi</span>
               </div>
+            </div>
+
+            <div class="card toolbar" role="group" aria-label="Ringkasan tempat tidur lokal Aplicares">
+              <span class="pill pill-neutral mono">Total TT RS: <strong id="ap-tt-total">0</strong></span>
+              <span class="pill pill-ok mono">TT Kosong: <strong id="ap-tt-kosong">0</strong></span>
+              <span class="pill pill-warn mono">TT Terisi: <strong id="ap-tt-terisi">0</strong></span>
             </div>
 
             <div id="ap-status-banner" class="card banner">
@@ -991,6 +1357,270 @@
               </div>
             </div>
           </section>
+
+          <section id="page-wareport" class="page" aria-label="Laporan WA Harian Pasien">
+            <div class="card toolbar">
+              <button id="wa-check-conn-btn" class="btn" type="button">Cek Koneksi WA</button>
+              <button id="wa-load-groups-btn" class="btn" type="button">Muat Grup WA</button>
+              <button id="wa-reroll-btn" class="btn" type="button">Acak Ulang Jam</button>
+              <button id="wa-test-alert-btn" class="btn" type="button">Test Alert Telegram</button>
+              <div class="spacer"></div>
+              <span id="wa-action-status" class="hint" aria-live="polite"></span>
+            </div>
+
+            <div class="metrics-grid" role="group" aria-label="Status Laporan WA">
+              <div class="metric-card">
+                <span class="metric-title">Instance Evolution</span>
+                <span id="wa-instance-badge" class="metric-value mono">-</span>
+                <span id="wa-enabled-sub" class="metric-sub">Otomatis: -</span>
+              </div>
+              <div class="metric-card" id="wa-conn-card">
+                <span class="metric-title">Koneksi WhatsApp</span>
+                <span id="wa-conn-badge" class="metric-value mono">-</span>
+                <span id="wa-conn-sub" class="metric-sub">Klik Cek Koneksi WA</span>
+              </div>
+              <div class="metric-card">
+                <span class="metric-title">Target Kirim Malam Ini</span>
+                <span id="wa-target-time" class="metric-value mono">--:--:--</span>
+                <span id="wa-countdown-sub" class="metric-sub mono">Countdown: --:--:--</span>
+              </div>
+              <div class="metric-card" id="wa-sched-card">
+                <span class="metric-title">Status Jadwal / Alert IT</span>
+                <span id="wa-schedule-badge" class="metric-value mono">-</span>
+                <span class="metric-sub">Telegram IT: <strong id="wa-alert-badge">-</strong></span>
+              </div>
+            </div>
+
+            <div class="tabs" role="tablist" aria-label="Menu Laporan WA">
+              <button type="button" class="tab-btn active" data-wa-tab="overview">Kirim Manual &amp; Preview</button>
+              <button type="button" class="tab-btn" data-wa-tab="schedule">Jadwal &amp; Anti-Ban</button>
+              <button type="button" class="tab-btn" data-wa-tab="template">Template &amp; Variasi</button>
+              <button type="button" class="tab-btn" data-wa-tab="filters">Filter Khanza &amp; Telemetry</button>
+            </div>
+
+            <!-- SUBTAB 1: KIRIM MANUAL & LIVE BUBBLE PREVIEW -->
+            <div class="wa-subpage active" data-wa-panel="overview">
+              <div class="wa-two-col">
+                <div class="wa-card">
+                  <div class="wa-card-head">
+                    <h3>Kirim Manual Fleksibel</h3>
+                  </div>
+                  <div class="wa-form-grid">
+                    <div class="form-field wa-form-full">
+                      <label for="wa-manual-target-mode">Tujuan Pengiriman</label>
+                      <select id="wa-manual-target-mode">
+                        <option value="saved">Gunakan Target Tersimpan (Grup / Nomor Utama)</option>
+                        <option value="custom">Kirim ke Nomor HP / JID Kustom (Test)</option>
+                      </select>
+                    </div>
+                    <div class="form-field wa-form-full" id="wa-manual-custom-wrap" style="display:none;">
+                      <label for="wa-manual-custom-target">Nomor HP / JID Tujuan Kustom</label>
+                      <input type="text" id="wa-manual-custom-target" placeholder="0812xxxx / 62812xxxx / 120363xxxx@g.us">
+                    </div>
+                    <div class="form-field">
+                      <label for="wa-preview-date">Tanggal Data Pasien</label>
+                      <input type="date" id="wa-preview-date">
+                    </div>
+                    <div class="form-field" style="justify-content:end;">
+                      <label class="inline-check"><input type="checkbox" id="wa-mark-done"> Tandai jadwal otomatis hari ini selesai</label>
+                    </div>
+                  </div>
+                  <div class="toolbar-inline" style="margin-top:14px;">
+                    <button id="wa-preview-btn" class="btn" type="button">Preview Pesan</button>
+                    <button id="wa-send-manual-btn" class="btn btn-primary" type="button">Kirim Manual Sekarang</button>
+                  </div>
+                  <p id="wa-tpl-status" class="hint" aria-live="polite" style="margin:10px 0 0;"></p>
+                  <div id="wa-preview-metrics" class="card banner" style="margin-top:12px;">
+                    Klik "Preview Pesan" untuk menghitung angka Ralan, Ranap, dan IGD langsung dari Khanza.
+                  </div>
+                </div>
+
+                <div class="wa-card">
+                  <div class="wa-card-head">
+                    <h3>Simulasi Tampilan WhatsApp</h3>
+                  </div>
+                  <div id="wa-bubble-preview" class="wa-bubble-wrap">
+                    <div class="wa-bubble">
+                      <div class="wa-bubble-meta"><span>Preview WhatsApp</span><span>--:--</span></div>
+                      <div>Klik "Preview Pesan" untuk melihat tampilan chat WhatsApp beserta skor Similarity Guard.</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SUBTAB 2: JADWAL ACAK & ANTI-BAN -->
+            <div class="wa-subpage" data-wa-panel="schedule">
+              <div class="wa-card">
+                <div class="wa-card-head">
+                  <h3>Pengaturan Jadwal Acak, Target, &amp; Anti-Ban</h3>
+                  <button id="wa-save-settings-btn" class="btn btn-primary" type="button">Simpan Pengaturan</button>
+                </div>
+                <div class="wa-form-grid">
+                  <div class="form-field wa-form-full">
+                    <label class="inline-check"><input type="checkbox" id="wa-enabled"> Aktifkan Laporan Otomatis Malam Hari</label>
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-group-select">Pilih Grup WA (dari Evolution API)</label>
+                    <select id="wa-group-select">
+                      <option value="">-- Klik Muat Grup WA di atas --</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-group-jid">Target Utama (@g.us atau Nomor HP 08xxx/628xxx)</label>
+                    <input type="text" id="wa-group-jid" placeholder="120363xxxx@g.us atau 0812xxxx / 62812xxxx">
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-group-name">Nama Tujuan / Grup (label)</label>
+                    <input type="text" id="wa-group-name" placeholder="Grup Manajemen RS / Direktur">
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-delivery-mode">Mode Pengiriman Anti-Ban</label>
+                    <select id="wa-delivery-mode">
+                      <option value="split">Terpisah per Bagian (Ralan / Ranap / IGD, jeda 25-60 dtk)</option>
+                      <option value="combined">1 Pesan Gabungan (Ringkas)</option>
+                    </select>
+                  </div>
+                  <div class="form-field wa-form-full" id="wa-split-sections-wrap">
+                    <label>Bagian Laporan yang Dikirim (saat Mode Terpisah)</label>
+                    <div class="wa-days-row">
+                      <label class="wa-day-pill"><input type="checkbox" class="wa-sec-cb" value="ralan" checked> Rawat Jalan</label>
+                      <label class="wa-day-pill"><input type="checkbox" class="wa-sec-cb" value="ranap" checked> Rawat Inap</label>
+                      <label class="wa-day-pill"><input type="checkbox" class="wa-sec-cb" value="igd" checked> IGD</label>
+                    </div>
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-win-start">Jam Acak Mulai (HH:MM)</label>
+                    <input type="text" id="wa-win-start" value="20:15">
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-win-end">Jam Acak Selesai (HH:MM)</label>
+                    <input type="text" id="wa-win-end" value="21:45">
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-cutoff">Batas Telat Malam (HH:MM)</label>
+                    <input type="text" id="wa-cutoff" value="23:30">
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-sim-threshold">Ambang Similarity Guard (0.50 - 0.99)</label>
+                    <input type="number" id="wa-sim-threshold" step="0.01" min="0.5" max="0.99" value="0.85">
+                  </div>
+                  <div class="form-field wa-form-full">
+                    <label>Hari Aktif Pengiriman Otomatis</label>
+                    <div class="wa-days-row">
+                      <label class="wa-day-pill"><input type="checkbox" class="wa-day-cb" value="0" checked> Sen</label>
+                      <label class="wa-day-pill"><input type="checkbox" class="wa-day-cb" value="1" checked> Sel</label>
+                      <label class="wa-day-pill"><input type="checkbox" class="wa-day-cb" value="2" checked> Rab</label>
+                      <label class="wa-day-pill"><input type="checkbox" class="wa-day-cb" value="3" checked> Kam</label>
+                      <label class="wa-day-pill"><input type="checkbox" class="wa-day-cb" value="4" checked> Jum</label>
+                      <label class="wa-day-pill"><input type="checkbox" class="wa-day-cb" value="5" checked> Sab</label>
+                      <label class="wa-day-pill"><input type="checkbox" class="wa-day-cb" value="6" checked> Min</label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SUBTAB 3: TEMPLATE & VARIASI -->
+            <div class="wa-subpage" data-wa-panel="template">
+              <div class="wa-card">
+                <div class="wa-card-head">
+                  <h3>Editor Template &amp; Variasi Anti-Template</h3>
+                  <div class="toolbar-inline">
+                    <button id="wa-tpl-preview-btn" class="btn" type="button">Preview di Tab Kirim</button>
+                    <button id="wa-save-tpl-btn" class="btn btn-primary" type="button">Simpan Template</button>
+                  </div>
+                </div>
+                <div class="wa-form-grid">
+                  <div class="form-field">
+                    <label for="wa-tpl-key">Bagian Template</label>
+                    <select id="wa-tpl-key"></select>
+                  </div>
+                </div>
+                <div id="wa-placeholder-chips" class="wa-chip-list"></div>
+                <div class="form-field">
+                  <label for="wa-tpl-body">Isi Template</label>
+                  <textarea id="wa-tpl-body" rows="10" class="mono"></textarea>
+                </div>
+                <div class="wa-two-col" style="margin-top:12px;">
+                  <div class="form-field">
+                    <label for="wa-tpl-greetings">Variasi {salam} (1 baris per variasi)</label>
+                    <textarea id="wa-tpl-greetings" rows="5"></textarea>
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-tpl-closings">Variasi {penutup} (1 baris per variasi)</label>
+                    <textarea id="wa-tpl-closings" rows="5"></textarea>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SUBTAB 4: FILTER KHANZA & TELEMETRY -->
+            <div class="wa-subpage" data-wa-panel="filters">
+              <div class="wa-card">
+                <div class="wa-card-head">
+                  <h3>Filter Data Khanza &amp; Mapping Label</h3>
+                  <button id="wa-save-filters-btn" class="btn btn-primary" type="button">Simpan Filter Khanza</button>
+                </div>
+                <div class="wa-form-grid">
+                  <div class="form-field">
+                    <label for="wa-ranap-tt-source">Sumber Jumlah Tempat Tidur (BOR)</label>
+                    <select id="wa-ranap-tt-source">
+                      <option value="aplicares">Dari 04 Aplicares Bed (Otomatis)</option>
+                      <option value="kamar">Semua Kamar Aktif (kamar)</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-excluded-poli">Excluded Kode Poli (pisahkan koma)</label>
+                    <input type="text" id="wa-excluded-poli" placeholder="IGDK, U001">
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-excluded-statuses">Excluded Status Reg (pisahkan koma)</label>
+                    <input type="text" id="wa-excluded-statuses" value="Batal">
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-excluded-bangsal">Excluded Nama Bangsal BOR (pisahkan koma)</label>
+                    <input type="text" id="wa-excluded-bangsal" placeholder="Perinatologi">
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-igd-poli">Kode Poli IGD (pisahkan koma)</label>
+                    <input type="text" id="wa-igd-poli" value="IGDK">
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-ners-json">Mapping Ners Stations (JSON Array)</label>
+                    <textarea id="wa-ners-json" rows="4" class="mono" placeholder='[{"label":"NS Lt 1","bangsal":["Mawar","Melati"]}]'></textarea>
+                  </div>
+                  <div class="form-field">
+                    <label for="wa-penjamin-json">Mapping Label Penjamin (JSON Object)</label>
+                    <textarea id="wa-penjamin-json" rows="4" class="mono" placeholder='{"BPJ":"BPJS","A09":"Umum"}'></textarea>
+                  </div>
+                </div>
+              </div>
+
+              <div class="wa-card">
+                <div class="wa-card-head">
+                  <h3>Riwayat &amp; Telemetry Pengiriman (Siap-ML)</h3>
+                  <button id="wa-refresh-history-btn" class="btn" type="button">Muat Ulang</button>
+                </div>
+                <div class="table-wrap small-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">Tanggal</th>
+                        <th scope="col">Trigger</th>
+                        <th scope="col">Bagian</th>
+                        <th scope="col">Waktu Kirim</th>
+                        <th scope="col">Typing</th>
+                        <th scope="col">Similarity</th>
+                        <th scope="col">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody id="wa-history-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
       </main>
 
@@ -1163,6 +1793,24 @@
       <div class="modal-footer">
         <div class="spacer"></div>
         <button id="dbs-detail-close-btn" class="btn" type="button">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="diag-result-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="diag-modal-title">
+    <div class="modal-dialog card" style="width: min(560px, 100%)">
+      <div class="modal-header">
+        <h3 id="diag-modal-title">Uji Koneksi</h3>
+        <span id="diag-modal-pill" class="pill pill-warn">Memproses...</span>
+        <button id="diag-modal-close-top" class="btn btn-sm" type="button" aria-label="Tutup">×</button>
+      </div>
+      <div class="modal-body">
+        <p id="diag-modal-msg" class="info-box" style="margin:0 0 10px;">Sedang menguji...</p>
+        <pre id="diag-modal-detail" class="diag-box hidden"></pre>
+      </div>
+      <div class="modal-footer">
+        <div class="spacer"></div>
+        <button id="diag-modal-close-btn" class="btn btn-primary" type="button">Tutup</button>
       </div>
     </div>
   </div>
