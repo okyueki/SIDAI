@@ -6,6 +6,11 @@ services:
     image: khanza-mobilejkn-service:latest
     container_name: khanza-mobilejkn
     restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "5100:5105"
     env_file:

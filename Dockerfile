@@ -42,4 +42,4 @@ LABEL org.opencontainers.image.title="Khanza HMS Mobile JKN Service" \
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["python", "-c", "import urllib.request, sys; r = urllib.request.urlopen('http://127.0.0.1:5105/health', timeout=3); sys.exit(0 if r.status == 200 else 1)"]
 
-ENTRYPOINT ["python", "-m", "uvicorn", "mobilejkn.web.app:app", "--host", "0.0.0.0", "--port", "5105", "--workers", "1", "--timeout-graceful-shutdown", "5"]
+ENTRYPOINT ["python", "-m", "uvicorn", "mobilejkn.web.app:app", "--host", "0.0.0.0", "--port", "5105", "--workers", "1", "--no-access-log", "--timeout-graceful-shutdown", "5"]
