@@ -13,7 +13,7 @@ import pymysql
 from mobilejkn.dbsync.connector import DbSyncValidationError, clean_conn, connect, q
 from mobilejkn.dbsync.sqlguard import classify, unwrap_executable_comments
 
-_TS_FUNC = re.compile(r"^(current_timestamp|now|localtime|localtimestamp)\s*(?:\(\s*(\d*)\s*\))?$", re.I)
+_TS_FUNC = re.compile(r"^(current_timestamp|now|localtime|localtimestamp)(?:[ \t]*\([ \t]*(\d*)[ \t]*\))?$", re.I)
 _INT_WIDTH = re.compile(r"\b(tinyint|smallint|mediumint|int|integer|bigint)\((\d+)\)", re.I)
 _NUMERIC_BASES = frozenset(
     {
@@ -39,7 +39,7 @@ _NUMERIC_BASES = frozenset(
 _STRING_TYPE = re.compile(r"^(char|varchar|tinytext|text|mediumtext|longtext|enum|set)\b", re.I)
 _NUM_LITERAL = re.compile(r"^-?\d+(\.\d+)?([eE][+-]?\d+)?$")
 _SAFE_WORD = re.compile(r"^[A-Za-z0-9_]+$")
-_AUTO_INC_OPT = re.compile(r"\s+AUTO_INCREMENT=\d+", re.I)
+_AUTO_INC_OPT = re.compile(r"(?<!\S)AUTO_INCREMENT=\d+", re.I)
 
 
 def _first_value_list(rows: list[dict[str, Any]]) -> list[str]:

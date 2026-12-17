@@ -419,11 +419,11 @@
                 </div>
                 <div class="cfg-form-grid">
                   <div class="form-field">
-                    <label>Host / Port</label>
+                    <label for="cfg-db-hostport">Host / Port</label>
                     <input type="text" id="cfg-db-hostport" readonly>
                   </div>
                   <div class="form-field">
-                    <label>Database / User</label>
+                    <label for="cfg-db-nameuser">Database / User</label>
                     <input type="text" id="cfg-db-nameuser" readonly>
                   </div>
                   <div class="form-field">
@@ -1313,7 +1313,7 @@
                     <option value="source_to_target">Source -&gt; Target</option>
                     <option value="target_to_source">Target -&gt; Source</option>
                   </select>
-                  <input type="text" id="dbs-confirm-db" placeholder="Ketik nama DB tujuan untuk konfirmasi">
+                  <input type="text" id="dbs-confirm-db" aria-label="Konfirmasi nama database tujuan untuk DDL" placeholder="Ketik nama DB tujuan untuk konfirmasi">
                   <div class="spacer"></div>
                   <button id="dbs-exec-ddl-btn" class="btn btn-primary" type="button">Terapkan DDL Terpilih</button>
                 </div>
@@ -1338,7 +1338,7 @@
                   <label class="inline-check">
                     <input type="checkbox" id="dbs-data-exact-chk"> Hitung COUNT(*) persis
                   </label>
-                  <input type="text" id="dbs-data-confirm-db" placeholder="Ketik nama DB Target untuk Sync INSERT">
+                  <input type="text" id="dbs-data-confirm-db" aria-label="Konfirmasi nama database target untuk Sync INSERT" placeholder="Ketik nama DB Target untuk Sync INSERT">
                 </div>
                 <div class="table-wrap small-table">
                   <table>
@@ -1482,7 +1482,7 @@
                     </select>
                   </div>
                   <div class="form-field wa-form-full" id="wa-split-sections-wrap">
-                    <label>Bagian Laporan yang Dikirim (saat Mode Terpisah)</label>
+                    <span class="hint" style="font-weight:600;">Bagian Laporan yang Dikirim (saat Mode Terpisah)</span>
                     <div class="wa-days-row">
                       <label class="wa-day-pill"><input type="checkbox" class="wa-sec-cb" value="ralan" checked> Rawat Jalan</label>
                       <label class="wa-day-pill"><input type="checkbox" class="wa-sec-cb" value="ranap" checked> Rawat Inap</label>
@@ -1506,7 +1506,7 @@
                     <input type="number" id="wa-sim-threshold" step="0.01" min="0.5" max="0.99" value="0.85">
                   </div>
                   <div class="form-field wa-form-full">
-                    <label>Hari Aktif Pengiriman Otomatis</label>
+                    <span class="hint" style="font-weight:600;">Hari Aktif Pengiriman Otomatis</span>
                     <div class="wa-days-row">
                       <label class="wa-day-pill"><input type="checkbox" class="wa-day-cb" value="0" checked> Sen</label>
                       <label class="wa-day-pill"><input type="checkbox" class="wa-day-cb" value="1" checked> Sel</label>
