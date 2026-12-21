@@ -114,7 +114,7 @@
     const key = btn.dataset.page;
     state.activePage = key;
     document.getElementById(`page-${key}`).classList.add("active");
-    const labelSpan = btn.querySelector("span:last-child");
+    const labelSpan = btn.querySelector(".sidai-nav-label") || btn.querySelector("span:last-child");
     document.getElementById("page-title").textContent = (labelSpan ? labelSpan.textContent : btn.textContent).trim();
     setDrawerOpen(false);
     const scroller = document.getElementById("main-content");
@@ -145,6 +145,12 @@
     }
     if (key === "uptime" && typeof window.initUptimePage === "function") {
       void window.initUptimePage();
+    }
+    if (key === "beranda" && typeof window.initBerandaPage === "function") {
+      void window.initBerandaPage();
+    }
+    if (key === "analytics" && typeof window.initAnalyticsPage === "function") {
+      void window.initAnalyticsPage();
     }
     if (key === "diagnostics") {
       void loadPublicConfig();
@@ -1136,8 +1142,10 @@
     };
 
     const st = document.getElementById("diag-status-label");
+    const dirtyLbl = document.getElementById("cfg-dirty-label");
     const saveBtn = document.getElementById("cfg-save-all-btn");
     if (saveBtn) saveBtn.disabled = true;
+    if (dirtyLbl) dirtyLbl.textContent = "Menyimpan & menerapkan pengaturan...";
     try {
       const updated = await api("/api/config/services", {
         method: "PUT",
@@ -1147,8 +1155,10 @@
       st.textContent = "Pengaturan layanan disimpan & diterapkan langsung ke worker.";
       st.className = "hint ok";
     } catch (err) {
-      st.textContent = `Gagal menyimpan konfigurasi: ${err.message}`;
+      const msg = `Gagal menyimpan konfigurasi: ${err.message}`;
+      st.textContent = msg;
       st.className = "hint error";
+      if (dirtyLbl) dirtyLbl.textContent = msg;
     } finally {
       if (saveBtn) saveBtn.disabled = false;
     }

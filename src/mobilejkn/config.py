@@ -187,6 +187,19 @@ class UptimeConfig:
     retention_days: int = 30
 
 
+@dataclass
+class AnalyticsConfig:
+    """Lightweight log analytics, template mining, and streaming anomaly settings."""
+
+    enabled: bool = True
+    state_db_path: str = ""
+    raw_retention_days: int = 30
+    rollup_retention_days: int = 730
+    flush_interval_seconds: int = 5
+    analyze_interval_minutes: int = 15
+    stuck_retry_threshold: int = 3
+
+
 WaAlertConfig = TelegramConfig
 
 
@@ -204,6 +217,7 @@ class AppConfig:
     evolution: EvolutionConfig = field(default_factory=EvolutionConfig)
     telegram: TelegramConfig = field(default_factory=TelegramConfig)
     uptime: UptimeConfig = field(default_factory=UptimeConfig)
+    analytics: AnalyticsConfig = field(default_factory=AnalyticsConfig)
     sync: SyncConfig = field(default_factory=SyncConfig)
     ui: UiConfig = field(default_factory=UiConfig)
 
@@ -367,6 +381,7 @@ def load_config(path: Path) -> AppConfig:
         evolution=_build_section(EvolutionConfig, raw_data, "evolution"),
         telegram=tg_cfg,
         uptime=_build_section(UptimeConfig, raw_data, "uptime"),
+        analytics=_build_section(AnalyticsConfig, raw_data, "analytics"),
         sync=_build_section(SyncConfig, raw_data, "sync"),
         ui=_build_section(UiConfig, raw_data, "ui"),
     )
@@ -388,6 +403,7 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
     evolution = EvolutionConfig(**asdict(config.evolution))
     telegram = TelegramConfig(**asdict(config.telegram))
     uptime = UptimeConfig(**asdict(config.uptime))
+    analytics = AnalyticsConfig(**asdict(config.analytics))
     sync = SyncConfig(**asdict(config.sync))
     ui = UiConfig(**asdict(config.ui))
 
@@ -510,6 +526,7 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
             evolution=evolution,
             telegram=telegram,
             uptime=uptime,
+            analytics=analytics,
             sync=sync,
             ui=ui,
         )

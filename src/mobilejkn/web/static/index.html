@@ -5,17 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <title>Khanza HMS — Mobile JKN Bridge</title>
+  <title>SIDAI — Siti Fatimah Dashboard IT</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css?v=0.6.0">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css?v=1.2.0">
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
-  <script defer src="/app.js?v=0.5.2"></script>
+  <script defer src="/app.js?v=0.5.6"></script>
   <script defer src="/dbsync.js?v=0.1.0"></script>
   <script defer src="/wareport.js?v=0.2.1"></script>
-  <script defer src="/uptime.js?v=0.1.0"></script>
+  <script defer src="/uptime.js?v=0.2.0"></script>
+  <script defer src="/analytics.js?v=0.2.0"></script>
+  <script defer src="/sidai.js?v=1.2.0"></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Lewati ke konten utama</a>
@@ -26,67 +28,95 @@
     <aside id="sidebar" class="sidebar" aria-label="Navigasi utama">
       <div class="brand">
         <div class="brand-lockup">
-          <svg class="brand-mark" width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <rect x="2" y="2" width="20" height="20" rx="3" stroke="currentColor" stroke-width="1.75"/>
-            <path d="M6.5 12H9.5L11 8.5L13 15.5L14.5 12H17.5" stroke="#2dd4bf" stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter"/>
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="24" height="24" rx="6" fill="#131d28" stroke="#29b6f6" stroke-width="1.5"/>
+            <path d="M6.5 14H10.5L12.5 9L15.5 19L17.5 14H21.5" stroke="#29e0d0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
           <div>
-            <h1>Mobile JKN</h1>
-            <p>Khanza HMS Bridge</p>
+            <h1>SIDAI</h1>
+            <p class="sidai-brand-sub">SITI FATIMAH DASHBOARD IT</p>
           </div>
         </div>
       </div>
 
-      <nav class="nav-list" aria-label="Halaman aplikasi">
-        <button class="nav-btn active" data-page="monitor" aria-current="page">
-          <span class="nav-index">01</span>
-          <span>Monitor Sync</span>
+      <nav class="nav-list sidai-nav" aria-label="Halaman aplikasi">
+        <span class="sidai-nav-group">⌄ Overview</span>
+        <button class="nav-btn active" data-page="beranda" aria-current="page">
+          <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          <span class="sidai-nav-label">Beranda</span>
+          <span class="sidai-nav-dot" data-nav-dot="beranda"></span>
+        </button>
+        <button class="nav-btn" data-page="monitor">
+          <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span class="sidai-nav-label">Task ID MJKN</span>
+          <span class="sidai-nav-dot" data-nav-dot="monitor"></span>
         </button>
         <button class="nav-btn" data-page="data">
-          <span class="nav-index">02</span>
-          <span>Data Antrean</span>
+          <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg>
+          <span class="sidai-nav-label">Data Antrean</span>
+          <span class="sidai-nav-dot" data-nav-dot="data"></span>
         </button>
+        <button class="nav-btn" data-page="analytics">
+          <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <span class="sidai-nav-label">Analisa Log</span>
+          <span class="sidai-nav-dot" data-nav-dot="analytics"></span>
+        </button>
+
+        <span class="sidai-nav-group">⌄ Integrasi</span>
         <button class="nav-btn" data-page="bpjs">
-          <span class="nav-index">03</span>
-          <span>Server BPJS</span>
+          <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+          <span class="sidai-nav-label">Server BPJS</span>
+          <span class="sidai-nav-dot" data-nav-dot="bpjs"></span>
         </button>
         <button class="nav-btn" data-page="aplicares">
-          <span class="nav-index">04</span>
-          <span>Aplicares Bed</span>
+          <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>
+          <span class="sidai-nav-label">Aplicares Bed</span>
+          <span class="sidai-nav-dot" data-nav-dot="aplicares"></span>
         </button>
         <button class="nav-btn" data-page="satusehat">
-          <span class="nav-index">05</span>
-          <span>Satu Sehat</span>
+          <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12h6M12 9v6"/></svg>
+          <span class="sidai-nav-label">Satu Sehat</span>
+          <span class="sidai-nav-dot" data-nav-dot="satusehat"></span>
         </button>
+
+        <span class="sidai-nav-group">⌄ Radiologi &amp; data</span>
         <button class="nav-btn" data-page="mwl">
-          <span class="nav-index">06</span>
-          <span>Modality Worklist</span>
+          <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M3 9h2M19 9h2"/></svg>
+          <span class="sidai-nav-label">Modality Worklist</span>
+          <span class="sidai-nav-dot" data-nav-dot="mwl"></span>
         </button>
         <button class="nav-btn" data-page="orthanc">
-          <span class="nav-index">07</span>
-          <span>Orthanc &amp; DICOM Router</span>
+          <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          <span class="sidai-nav-label">Orthanc &amp; DICOM</span>
+          <span class="sidai-nav-dot" data-nav-dot="orthanc"></span>
         </button>
         <button class="nav-btn" data-page="dbsync">
-          <span class="nav-index">08</span>
-          <span>DB Sync &amp; Backup</span>
+          <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          <span class="sidai-nav-label">DB Sync &amp; Backup</span>
+          <span class="sidai-nav-dot" data-nav-dot="dbsync"></span>
         </button>
-        <button class="nav-btn" data-page="diagnostics">
-          <span class="nav-index">09</span>
-          <span>Diagnostik &amp; Config</span>
+
+        <span class="sidai-nav-group">⌄ Sistem</span>
+        <button class="nav-btn" data-page="uptime">
+          <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+          <span class="sidai-nav-label">Uptime &amp; Bot IT</span>
+          <span class="sidai-nav-dot" data-nav-dot="uptime"></span>
         </button>
         <button class="nav-btn" data-page="wareport">
-          <span class="nav-index">10</span>
-          <span>Laporan WA</span>
+          <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span class="sidai-nav-label">Laporan WA</span>
+          <span class="sidai-nav-dot" data-nav-dot="wareport"></span>
         </button>
-        <button class="nav-btn" data-page="uptime">
-          <span class="nav-index">11</span>
-          <span>Uptime &amp; Bot IT</span>
+        <button class="nav-btn" data-page="diagnostics">
+          <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="sidai-nav-label">Diagnostik &amp; Config</span>
+          <span class="sidai-nav-dot" data-nav-dot="diagnostics"></span>
         </button>
       </nav>
 
       <div class="sidebar-footer">
-        <span class="sidebar-meta">BPJS Antrean RS v2</span>
-        <span class="sidebar-meta-sub">Headless Worker • :5105</span>
+        <span class="sidebar-meta">SIDAI Ops Hub</span>
+        <span class="sidebar-meta-sub">RS Siti Fatimah • :5105</span>
       </div>
     </aside>
 
@@ -98,14 +128,23 @@
               <path d="M3 5H17M3 10H17M3 15H17" stroke="currentColor" stroke-width="1.75" stroke-linecap="square"/>
             </svg>
           </button>
-          <h2 id="page-title">Monitor Sync</h2>
+          <div class="sidai-crumb">
+            <span class="sidai-crumb-root">SIDAI</span>
+            <span class="sidai-crumb-sep">&rsaquo;</span>
+            <h2 id="page-title">Beranda</h2>
+          </div>
         </div>
 
         <div class="pills" aria-live="polite">
+          <button id="sidai-cmdk-btn" class="sidai-cmdk-trigger" type="button" title="Command Palette (Ctrl+K)">
+            <span>Cari...</span>
+            <kbd>Ctrl+K</kbd>
+          </button>
+          <span id="sidai-live-pill" class="sidai-live-pill"><i class="sidai-live-dot"></i>Live</span>
           <span id="pill-env" class="pill pill-neutral">DEV</span>
           <span id="pill-db" class="pill pill-neutral">DB: Belum Dicek</span>
           <span id="pill-worker" class="pill pill-neutral">Worker: Nonaktif</span>
-          <span id="pill-countdown" class="pill pill-neutral mono">Siklus Berikutnya: --:--</span>
+          <span id="pill-countdown" class="pill pill-neutral mono">Siklus: --:--</span>
         </div>
 
         <div id="scroll-progress-bar" class="scroll-progress-bar" aria-hidden="true"></div>
@@ -113,8 +152,145 @@
 
       <main id="main-content" class="content" tabindex="-1">
         <div class="content-inner">
+          <!-- BERANDA (SIDAI Orvis-grade NOC Overview) -->
+          <section id="page-beranda" class="page active" aria-label="Beranda SIDAI">
+            <!-- Conditional Critical Strip -->
+            <div id="sidai-crit-strip" class="orv-crit-strip" hidden>
+              <div class="orv-crit-left">
+                <span class="orv-crit-icon" aria-hidden="true">!</span>
+                <div>
+                  <strong id="sidai-crit-title">Perlu perhatian segera</strong>
+                  <span id="sidai-crit-sub" class="orv-crit-sub"></span>
+                </div>
+              </div>
+              <button type="button" class="orv-crit-link" data-sidai-go="uptime">Tangani sekarang &rarr;</button>
+            </div>
+
+            <!-- Title & Quick Actions -->
+            <div class="orv-head-row">
+              <div>
+                <h3 class="orv-title">Ringkasan Operasional IT</h3>
+                <p id="sidai-clock" class="orv-sub mono">Memuat data live...</p>
+              </div>
+              <div class="sidai-quick-actions">
+                <button id="sidai-qa-sync" class="sidai-qa-btn is-primary" type="button">Sync BPJS</button>
+                <button id="sidai-qa-uptime" class="sidai-qa-btn" type="button">Cek Uptime</button>
+                <button id="sidai-qa-backup" class="sidai-qa-btn" type="button">Backup DB</button>
+                <button id="sidai-qa-wa" class="sidai-qa-btn" type="button">Laporan WA</button>
+              </div>
+            </div>
+
+            <!-- 2-Column Hero Beacon + SLA Card -->
+            <div class="orv-hero-grid">
+              <div id="sidai-alert-banner" class="orv-beacon-card is-ok">
+                <div class="orv-beacon" aria-hidden="true">
+                  <span class="orv-beacon-halo"></span>
+                  <span class="orv-beacon-core"></span>
+                </div>
+                <div class="orv-beacon-copy">
+                  <strong id="sidai-alert-badge" class="orv-beacon-status">NORMAL</strong>
+                  <span id="sidai-alert-title" class="orv-beacon-desc">Memuat status layanan RS Siti Fatimah...</span>
+                  <div class="orv-beacon-meta">
+                    <span id="sidai-alert-down" class="is-err">● 0 layanan down</span>
+                    <span id="sidai-alert-retry" class="is-warn">● 0 antrean retry</span>
+                    <span id="sidai-alert-anom" class="is-info">● 0 anomali</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="orv-sla-card">
+                <span class="orv-card-label">SLA LAYANAN · 24 JAM</span>
+                <strong id="sidai-sla-val" class="orv-sla-num mono">--%</strong>
+                <div class="orv-sla-foot">
+                  <span>target 99,5%</span>
+                  <span id="sidai-sla-sub" class="orv-sla-trend">menghitung...</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4 Semantic Tinted KPI Cards -->
+            <div class="orv-kpi-grid">
+              <div class="orv-kpi-card is-ok">
+                <div class="orv-kpi-top">
+                  <span class="orv-card-label">LAYANAN NORMAL</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
+                </div>
+                <strong id="sidai-kpi-up" class="orv-kpi-num mono">0</strong>
+                <span id="sidai-kpi-up-sub" class="orv-kpi-foot">dari 0 layanan</span>
+              </div>
+              <div class="orv-kpi-card is-err">
+                <div class="orv-kpi-top">
+                  <span class="orv-card-label">LAYANAN DOWN</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ff5c5c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                </div>
+                <strong id="sidai-kpi-down" class="orv-kpi-num mono">0</strong>
+                <span id="sidai-kpi-down-sub" class="orv-kpi-foot">semua sehat</span>
+              </div>
+              <div class="orv-kpi-card is-warn">
+                <div class="orv-kpi-top">
+                  <span class="orv-card-label">ANTREAN RETRY</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                </div>
+                <strong id="sidai-kpi-retry" class="orv-kpi-num mono">0</strong>
+                <span class="orv-kpi-foot">gagal 3&times; atau lebih</span>
+              </div>
+              <div class="orv-kpi-card is-info">
+                <div class="orv-kpi-top">
+                  <span class="orv-card-label">EVENT HARI INI</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#29b6f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                </div>
+                <strong id="sidai-kpi-events" class="orv-kpi-num mono">0</strong>
+                <span id="sidai-kpi-events-sub" class="orv-kpi-foot">--% sukses</span>
+              </div>
+            </div>
+
+            <!-- Dual Smooth Area Charts (Orvis Signature) -->
+            <div class="orv-charts-grid">
+              <div class="orv-panel">
+                <div class="sidai-panel-head">
+                  <span class="orv-card-label">VOLUME EVENT &amp; SINKRONISASI · 24H</span>
+                </div>
+                <div id="sidai-area-volume" class="orv-area-wrap"></div>
+                <div class="orv-chart-legend">
+                  <span><i style="background:#29b6f6"></i>Event Sukses</span>
+                  <span><i style="background:#a78bfa"></i>Total Traffic</span>
+                </div>
+              </div>
+              <div class="orv-panel">
+                <div class="sidai-panel-head">
+                  <span class="orv-card-label">ERROR &amp; WARN · 24H</span>
+                </div>
+                <div id="sidai-area-errors" class="orv-area-wrap"></div>
+                <div class="orv-chart-legend">
+                  <span><i style="background:#22c55e"></i>Sukses</span>
+                  <span><i style="background:#f59e0b"></i>Warn / Error</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Violet Anomalies Card -->
+            <div class="orv-anom-card">
+              <div class="sidai-panel-head">
+                <h3 id="sidai-anom-head" class="orv-anom-title">✦ Anomali terdeteksi (0)</h3>
+                <button type="button" class="orv-anom-link" data-sidai-go="analytics">Analisa log &rarr;</button>
+              </div>
+              <div id="sidai-anom-body" class="sidai-anom-list">
+                <div class="kuma-empty-state">Tidak ada lonjakan anomali aktif.</div>
+              </div>
+            </div>
+
+            <!-- Compact Service Status Strip -->
+            <div class="orv-panel" style="margin-top:14px;">
+              <div class="sidai-panel-head">
+                <span class="orv-card-label">STATUS LAYANAN &amp; INFRASTRUKTUR</span>
+                <button type="button" class="sidai-link-btn" data-sidai-go="uptime">Detail uptime &rarr;</button>
+              </div>
+              <div id="sidai-services-grid" class="sidai-services-grid"></div>
+            </div>
+          </section>
+
           <!-- MONITOR PAGE -->
-          <section id="page-monitor" class="page active" aria-label="Monitor Sinkronisasi">
+          <section id="page-monitor" class="page" aria-label="Monitor Sinkronisasi">
             <div class="card toolbar">
               <div class="field-group">
                 <label for="mon-tgl1">Tanggal 1</label>
@@ -1674,67 +1850,116 @@
 
           <!-- UPTIME & BOT IT PAGE -->
           <section id="page-uptime" class="page" aria-label="Uptime Monitor dan Bot Telegram Dept IT">
-            <div class="card toolbar">
-              <div>
-                <h2 style="margin:0; font-size:1.05rem;">Uptime Monitor &amp; Bot Telegram Dept IT</h2>
-                <p id="uptime-status-banner" class="hint" style="margin:4px 0 0;">Memuat status monitor...</p>
-              </div>
-              <div class="spacer"></div>
-              <button id="uptime-refresh-btn" class="btn" type="button">Refresh</button>
-              <button id="uptime-check-now-btn" class="btn btn-primary" type="button">Cek Semua Sekarang</button>
-            </div>
-
-            <div class="metrics-grid" role="group" aria-label="Ringkasan Uptime">
-              <div class="metric-card">
-                <span class="metric-title">Total Target</span>
-                <span id="up-kpi-total" class="metric-value mono">0</span>
-                <span class="metric-sub">Sistem + Kustom</span>
-              </div>
-              <div class="metric-card metric-ok">
-                <span class="metric-title">UP</span>
-                <span id="up-kpi-up" class="metric-value mono">0</span>
-                <span class="metric-sub">Layanan normal</span>
-              </div>
-              <div class="metric-card metric-err">
-                <span class="metric-title">DOWN</span>
-                <span id="up-kpi-down" class="metric-value mono">0</span>
-                <span class="metric-sub">Gagal melebihi threshold</span>
-              </div>
-              <div class="metric-card">
-                <span class="metric-title">Bot Telegram Dept IT</span>
-                <span id="up-kpi-bot" class="metric-value mono">-</span>
-                <span id="up-kpi-bot-sub" class="metric-sub">Perintah: /uptime /status /cekwa /pasien /bor /igd</span>
-              </div>
-            </div>
-
-            <div class="card" style="margin-bottom:16px;">
-              <div class="wa-card-head">
-                <h3 style="margin:0;">Daftar Target Monitor</h3>
-              </div>
-              <div class="table-wrap small-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Nama Target</th>
-                      <th>Tipe</th>
-                      <th>Endpoint</th>
-                      <th>Status</th>
-                      <th>Latensi</th>
-                      <th>Terakhir Dicek</th>
-                      <th>Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody id="uptime-targets-tbody"></tbody>
-                </table>
-              </div>
-            </div>
-
-            <div class="wa-two-col">
-              <div class="card">
-                <div class="wa-card-head">
-                  <h3 style="margin:0;">Tambah Target Kustom</h3>
+            <!-- Hero Overall Status Bar -->
+            <div id="kuma-hero" class="kuma-hero is-unknown">
+              <div class="kuma-hero-main">
+                <span class="kuma-pulse-wrap" aria-hidden="true">
+                  <span class="kuma-pulse-ring"></span>
+                  <span class="kuma-pulse-dot"></span>
+                </span>
+                <div class="kuma-hero-copy">
+                  <h2 id="kuma-hero-title" class="kuma-hero-title">Memuat status layanan...</h2>
+                  <p id="uptime-status-banner" class="kuma-hero-sub">Menghubungkan ke worker Uptime Monitor...</p>
                 </div>
-                <form id="uptime-add-form" class="cfg-form-grid" style="margin-top:10px;">
+              </div>
+              <div class="kuma-hero-actions">
+                <button id="uptime-refresh-btn" class="btn kuma-btn" type="button" title="Muat ulang data">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                  <span>Refresh</span>
+                </button>
+                <button id="uptime-check-now-btn" class="btn kuma-btn" type="button">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                  <span>Cek Semua</span>
+                </button>
+                <button id="kuma-open-add-btn" class="btn btn-primary kuma-btn" type="button">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  <span>Tambah Monitor</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Compact KPI Summary Strip -->
+            <div class="kuma-kpi-strip" role="group" aria-label="Ringkasan Uptime">
+              <div class="kuma-kpi">
+                <span class="kuma-kpi-label">Total Monitor</span>
+                <strong id="up-kpi-total" class="kuma-kpi-val mono">0</strong>
+                <span id="up-kpi-total-sub" class="kuma-kpi-sub">0 sistem · 0 kustom</span>
+              </div>
+              <div class="kuma-kpi kuma-kpi-up">
+                <span class="kuma-kpi-label">UP</span>
+                <strong id="up-kpi-up" class="kuma-kpi-val mono">0</strong>
+                <span class="kuma-kpi-sub">Merespons normal</span>
+              </div>
+              <div class="kuma-kpi kuma-kpi-down">
+                <span class="kuma-kpi-label">DOWN</span>
+                <strong id="up-kpi-down" class="kuma-kpi-val mono">0</strong>
+                <span class="kuma-kpi-sub">Melewati threshold</span>
+              </div>
+              <div class="kuma-kpi kuma-kpi-bot">
+                <span class="kuma-kpi-label">Bot Telegram IT</span>
+                <strong id="up-kpi-bot" class="kuma-kpi-val mono">-</strong>
+                <span class="kuma-kpi-sub kuma-cmd-list">
+                  <code>/uptime</code> <code>/status</code> <code>/cekwa</code> <code>/bor</code>
+                </span>
+              </div>
+            </div>
+
+            <!-- Uptime Kuma Split Workspace -->
+            <div class="kuma-workspace">
+              <!-- Left Column: Monitor List -->
+              <aside class="kuma-sidebar-card" aria-label="Daftar Monitor">
+                <div class="kuma-list-head">
+                  <div class="kuma-search-wrap">
+                    <svg class="kuma-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input id="kuma-search-input" class="kuma-search" type="search" placeholder="Cari layanan atau host..." aria-label="Cari target monitor">
+                  </div>
+                  <div class="kuma-filter-tabs" role="tablist" aria-label="Filter status monitor">
+                    <button type="button" class="kuma-tab is-active" data-kuma-filter="all" role="tab" aria-selected="true">Semua</button>
+                    <button type="button" class="kuma-tab" data-kuma-filter="up" role="tab" aria-selected="false">UP</button>
+                    <button type="button" class="kuma-tab" data-kuma-filter="down" role="tab" aria-selected="false">DOWN</button>
+                    <button type="button" class="kuma-tab" data-kuma-filter="off" role="tab" aria-selected="false">Off</button>
+                  </div>
+                </div>
+                <div id="kuma-monitor-list" class="kuma-monitor-list" role="listbox" aria-label="Pilih target monitor"></div>
+              </aside>
+
+              <!-- Right Column: Monitor Inspector + Incident Timeline -->
+              <div class="kuma-main-col">
+                <div id="kuma-detail-card" class="kuma-detail-card">
+                  <div class="kuma-empty-state">
+                    <p>Pilih salah satu monitor di sebelah kiri untuk melihat detail status &amp; latensi.</p>
+                  </div>
+                </div>
+
+                <div class="kuma-incidents-card">
+                  <div class="kuma-card-head">
+                    <div>
+                      <h3 class="kuma-section-title">Riwayat Insiden</h3>
+                      <span class="kuma-section-sub">Auto-prune 30 hari · hanya mencatat transisi UP ↔ DOWN</span>
+                    </div>
+                    <div class="kuma-inc-filter">
+                      <button type="button" class="kuma-tab is-active" data-inc-scope="all">Semua</button>
+                      <button type="button" class="kuma-tab" data-inc-scope="selected">Terpilih</button>
+                    </div>
+                  </div>
+                  <div id="kuma-incident-timeline" class="kuma-timeline"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Add Monitor Modal -->
+            <div id="kuma-add-modal" class="kuma-modal-backdrop" hidden>
+              <div class="kuma-modal" role="dialog" aria-modal="true" aria-labelledby="kuma-modal-title">
+                <div class="kuma-modal-head">
+                  <div>
+                    <h3 id="kuma-modal-title" class="kuma-modal-title">Tambah Monitor Kustom</h3>
+                    <p class="kuma-section-sub" style="margin:2px 0 0;">Pantau URL HTTP/HTTPS atau port TCP layanan internal RS.</p>
+                  </div>
+                  <button id="kuma-close-add-btn" class="kuma-icon-btn" type="button" aria-label="Tutup dialog">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  </button>
+                </div>
+                <form id="uptime-add-form" class="kuma-modal-form">
                   <div class="form-field">
                     <label for="up-form-name">Nama Layanan</label>
                     <input type="text" id="up-form-name" required placeholder="mis. SIMRS Web / Router Mikrotik">
@@ -1746,46 +1971,169 @@
                       <option value="tcp">TCP Host:Port</option>
                     </select>
                   </div>
-                  <div class="form-field cfg-form-full">
-                    <label for="up-form-target">Target (URL atau host:port)</label>
+                  <div class="form-field kuma-span-2">
+                    <label for="up-form-target">Target Endpoint</label>
                     <input type="text" id="up-form-target" required placeholder="http://192.168.1.10:8080 atau 192.168.1.10:3306">
+                    <span class="hint">Untuk HTTP, status &lt; 500 dianggap UP. Untuk TCP, berhasil handshake dianggap UP.</span>
                   </div>
-                  <div class="form-field">
-                    <label for="up-form-interval">Interval (detik)</label>
-                    <input type="number" id="up-form-interval" min="10" max="3600" value="60">
+                  <div class="kuma-modal-trio kuma-span-2">
+                    <div class="form-field">
+                      <label for="up-form-interval">Interval (dtk)</label>
+                      <input type="number" id="up-form-interval" min="10" max="3600" value="60">
+                    </div>
+                    <div class="form-field">
+                      <label for="up-form-timeout">Timeout (dtk)</label>
+                      <input type="number" id="up-form-timeout" min="1" max="30" value="5">
+                    </div>
+                    <div class="form-field">
+                      <label for="up-form-threshold">Threshold Gagal</label>
+                      <input type="number" id="up-form-threshold" min="1" max="20" value="3">
+                    </div>
                   </div>
-                  <div class="form-field">
-                    <label for="up-form-timeout">Timeout (detik)</label>
-                    <input type="number" id="up-form-timeout" min="1" max="30" value="5">
-                  </div>
-                  <div class="form-field">
-                    <label for="up-form-threshold">Threshold Gagal</label>
-                    <input type="number" id="up-form-threshold" min="1" max="20" value="3">
-                  </div>
-                  <div class="form-field" style="justify-content:end;">
-                    <button id="up-form-submit-btn" class="btn btn-primary" type="submit">Tambah Target</button>
+                  <p id="up-form-status" class="hint kuma-span-2" aria-live="polite" style="margin:0;"></p>
+                  <div class="kuma-modal-foot kuma-span-2">
+                    <button id="kuma-cancel-add-btn" class="btn kuma-btn" type="button">Batal</button>
+                    <button id="up-form-submit-btn" class="btn btn-primary kuma-btn" type="submit">Simpan Monitor</button>
                   </div>
                 </form>
-                <p id="up-form-status" class="hint" aria-live="polite" style="margin:8px 0 0;"></p>
+              </div>
+            </div>
+          </section>
+
+          <section id="page-analytics" class="page" aria-label="Analisa Log dan Deteksi Anomali">
+            <div class="la-hero">
+              <div>
+                <h2 class="la-title">Analisa Log &amp; Deteksi Anomali</h2>
+                <p id="la-subtitle" class="la-sub">Memuat ringkasan pola error &amp; tren layanan (0 query ke MySQL Khanza)...</p>
+              </div>
+              <div class="la-controls">
+                <span id="la-mode-badge" class="kuma-tag">Baseline</span>
+                <select id="la-range-select" class="la-select" aria-label="Rentang waktu">
+                  <option value="24h">24 Jam</option>
+                  <option value="7d" selected>7 Hari</option>
+                  <option value="30d">30 Hari</option>
+                  <option value="90d">90 Hari</option>
+                </select>
+                <select id="la-service-select" class="la-select" aria-label="Filter layanan">
+                  <option value="all">Semua Layanan</option>
+                  <option value="sync">BPJS MJKN</option>
+                  <option value="satusehat">Satu Sehat</option>
+                  <option value="orthanc">DICOM Router</option>
+                  <option value="wareport">Laporan WA</option>
+                  <option value="uptime">Uptime Monitor</option>
+                </select>
+                <button id="la-refresh-btn" class="btn kuma-btn" type="button">Refresh</button>
+              </div>
+            </div>
+
+            <div class="kuma-kpi-strip" role="group" aria-label="Ringkasan Analisa Log">
+              <div class="kuma-kpi">
+                <span class="kuma-kpi-label">Total Event</span>
+                <strong id="la-kpi-total" class="kuma-kpi-val mono">0</strong>
+                <span id="la-kpi-total-sub" class="kuma-kpi-sub">Tercatat lokal (SQLite WAL)</span>
+              </div>
+              <div class="kuma-kpi kuma-kpi-down">
+                <span class="kuma-kpi-label">Error Rate</span>
+                <strong id="la-kpi-rate" class="kuma-kpi-val mono">0%</strong>
+                <span id="la-kpi-rate-sub" class="kuma-kpi-sub">0 error · 0 warn</span>
+              </div>
+              <div class="kuma-kpi kuma-kpi-bot">
+                <span class="kuma-kpi-label">Anomali Aktif</span>
+                <strong id="la-kpi-anomalies" class="kuma-kpi-val mono">0</strong>
+                <span id="la-kpi-new-tpl" class="kuma-kpi-sub">0 pola error baru</span>
+              </div>
+              <div class="kuma-kpi kuma-kpi-up">
+                <span class="kuma-kpi-label">Stuck Retry</span>
+                <strong id="la-kpi-stuck" class="kuma-kpi-val mono">0</strong>
+                <span class="kuma-kpi-sub">Entity gagal berulang (&ge;3x)</span>
+              </div>
+            </div>
+
+            <div id="la-insights-strip" class="la-insights-strip" aria-label="Insight otomatis berbasis waktu"></div>
+
+            <div class="la-charts-grid">
+              <div class="la-card">
+                <div class="la-card-head">
+                  <div>
+                    <h3 class="kuma-section-title">Tren Volume Event</h3>
+                    <span class="kuma-section-sub">Sukses / Info vs Warn / Error per jam</span>
+                  </div>
+                  <div class="la-legend">
+                    <span><i class="is-ok"></i>OK</span>
+                    <span><i class="is-warn"></i>Warn</span>
+                    <span><i class="is-err"></i>Error</span>
+                  </div>
+                </div>
+                <div id="la-trend-chart" class="la-bar-chart" aria-label="Grafik tren event"></div>
+                <div id="la-trend-axis" class="la-axis-row"></div>
+              </div>
+              <div class="la-card">
+                <div class="la-card-head">
+                  <div>
+                    <h3 class="kuma-section-title">Heatmap Jam Sibuk Gangguan</h3>
+                    <span class="kuma-section-sub">Distribusi warn/error jam 00–23</span>
+                  </div>
+                </div>
+                <div id="la-hour-heatmap" class="la-heatmap" aria-label="Heatmap jam gangguan"></div>
+              </div>
+            </div>
+
+            <div class="la-charts-grid">
+              <div class="la-card">
+                <div class="la-card-head">
+                  <div>
+                    <h3 class="kuma-section-title">Kesehatan per Layanan</h3>
+                    <span class="kuma-section-sub">Proporsi OK vs Warn vs Error tiap modul</span>
+                  </div>
+                </div>
+                <div id="la-service-breakdown" class="la-svc-list"></div>
+              </div>
+              <div class="la-card">
+                <div class="la-card-head">
+                  <div>
+                    <h3 class="kuma-section-title">Pola Gangguan per Hari</h3>
+                    <span class="kuma-section-sub">Akumulasi warn/error Senin–Minggu</span>
+                  </div>
+                </div>
+                <div id="la-weekday-chart" class="la-weekday-chart"></div>
+              </div>
+            </div>
+
+            <div class="la-card" style="margin-top:14px;">
+              <div class="la-card-head">
+                <div>
+                  <h3 class="kuma-section-title">Top Pola Error (Template Mining)</h3>
+                  <span id="la-miner-sub" class="kuma-section-sub">Pengelompokan otomatis + rekomendasi aksi</span>
+                </div>
+                <div class="kuma-inc-filter" role="tablist" aria-label="Filter status pola error">
+                  <button type="button" class="kuma-tab is-active" data-la-tpl-status="open">Aktif</button>
+                  <button type="button" class="kuma-tab" data-la-tpl-status="resolved">Selesai</button>
+                  <button type="button" class="kuma-tab" data-la-tpl-status="ignored">Diabaikan</button>
+                  <button type="button" class="kuma-tab" data-la-tpl-status="all">Semua</button>
+                </div>
+              </div>
+              <div id="la-templates-list" class="la-templates-list"></div>
+            </div>
+
+            <div class="la-bottom-grid">
+              <div class="la-card">
+                <div class="la-card-head">
+                  <div>
+                    <h3 class="kuma-section-title">Entity Stuck Retry</h3>
+                    <span class="kuma-section-sub">Kodebooking / No. Rawat gagal berulang</span>
+                  </div>
+                </div>
+                <div id="la-stuck-list" class="la-stuck-list"></div>
               </div>
 
-              <div class="card">
-                <div class="wa-card-head">
-                  <h3 style="margin:0;">Riwayat Insiden (Auto-Prune 30 Hari)</h3>
+              <div class="la-card">
+                <div class="la-card-head">
+                  <div>
+                    <h3 class="kuma-section-title">Timeline Anomali</h3>
+                    <span class="kuma-section-sub">Deteksi lonjakan &amp; pola tidak wajar</span>
+                  </div>
                 </div>
-                <div class="table-wrap small-table" style="margin-top:10px;">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Waktu</th>
-                        <th>Target</th>
-                        <th>Event</th>
-                        <th>Detail</th>
-                      </tr>
-                    </thead>
-                    <tbody id="uptime-incidents-tbody"></tbody>
-                  </table>
-                </div>
+                <div id="la-anomalies-list" class="kuma-timeline"></div>
               </div>
             </div>
           </section>
@@ -1982,5 +2330,12 @@
       </div>
     </div>
   </div>
+  <div id="sidai-cmdk" class="sidai-cmdk-backdrop" hidden>
+    <div class="sidai-cmdk-box" role="dialog" aria-modal="true" aria-label="Command Palette">
+      <input id="sidai-cmdk-input" class="sidai-cmdk-input" type="text" placeholder="Ketik nama halaman atau aksi cepat..." autocomplete="off">
+      <div id="sidai-cmdk-list" class="sidai-cmdk-list"></div>
+    </div>
+  </div>
+  <div id="sidai-toast-stack" class="sidai-toast-stack" aria-live="polite"></div>
 </body>
 </html>

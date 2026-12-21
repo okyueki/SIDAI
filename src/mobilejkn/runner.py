@@ -37,6 +37,7 @@ from mobilejkn.services.scheduler import (
 from mobilejkn.services.sync_engine import MobileJknSyncEngine, SyncEvent, SyncSummary
 from mobilejkn.services.uptime_prober import run_probe_cycle
 from mobilejkn.services.uptime_state import UptimeStateStore, resolve_uptime_db_path
+from mobilejkn.services.log_analytics import LogAnalyticsService
 from mobilejkn.whatsapp import EvolutionClient, TelegramAlertClient
 from mobilejkn.whatsapp.telegram_bot import run_telegram_bot_loop
 
@@ -187,6 +188,7 @@ class SyncRunner:
         )
         self._uptime_store: UptimeStateStore = UptimeStateStore(resolve_uptime_db_path(config))
         self._uptime_store.sync_system_targets(config)
+        self._analytics: LogAnalyticsService = LogAnalyticsService(config.analytics)
 
     @staticmethod
     def _resolve_state_db_path(config: AppConfig) -> str:
@@ -227,7 +229,10 @@ class SyncRunner:
         old_to_close: list[Any] = []
         old_uptime_thread: threading.Thread | None = None
         should_start_uptime = False
-        with self._lock, self._ss_lock:
+        # Acquire only _lock so saving config returns immediately even while a long
+        # Satu Sehat or DICOM cycle holds _ss_lock / _dicom_lock. Engine swaps are
+        # already gated by _is_satusehat_syncing / _is_dicom_syncing under _lock.
+        with self._lock:
             prev_bot_enabled = self._config.telegram.bot_enabled
             self._config = new_config
             new_maxlen = max(1, int(new_config.ui.max_log_lines))
@@ -380,6 +385,14 @@ class SyncRunner:
                         self._sync_notes[key] = note
 
             self._bump_state_locked()
+        self._analytics.enqueue(
+            timestamp=event.timestamp,
+            service=cat or "worker",
+            level=lvl,
+            message=event.message,
+            task_id=event.task_id,
+            entity_id=(event.kodebooking or event.no_rawat),
+        )
 
     def clear_logs(self) -> None:
         """Clear stored in-memory log lines."""
@@ -800,6 +813,7 @@ class SyncRunner:
 
             if self._should_run_uptime_bot(self._config):
                 self._ensure_thread("_uptime_thread", self._run_uptime_bot_loop, "uptime-bot-runner")
+            self._analytics.start()
 
     def stop(self, timeout_seconds: float = 10.0) -> bool:
         """Request graceful stop and wait up to ``timeout_seconds`` for threads to exit."""
@@ -898,6 +912,7 @@ class SyncRunner:
             wa_alert,
             self._wa_state,
             self._uptime_store,
+            self._analytics,
         ):
             if obj is not None:
                 with suppress(Exception):
@@ -1304,6 +1319,10 @@ class SyncRunner:
     @property
     def uptime_store(self) -> UptimeStateStore:
         return self._uptime_store
+
+    @property
+    def analytics(self) -> LogAnalyticsService:
+        return self._analytics
 
     @property
     def db(self) -> DatabaseManager | None:
