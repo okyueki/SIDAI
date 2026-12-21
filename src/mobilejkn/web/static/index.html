@@ -15,6 +15,7 @@
   <script defer src="/app.js?v=0.5.2"></script>
   <script defer src="/dbsync.js?v=0.1.0"></script>
   <script defer src="/wareport.js?v=0.2.1"></script>
+  <script defer src="/uptime.js?v=0.1.0"></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Lewati ke konten utama</a>
@@ -76,6 +77,10 @@
         <button class="nav-btn" data-page="wareport">
           <span class="nav-index">10</span>
           <span>Laporan WA</span>
+        </button>
+        <button class="nav-btn" data-page="uptime">
+          <span class="nav-index">11</span>
+          <span>Uptime &amp; Bot IT</span>
         </button>
       </nav>
 
@@ -754,9 +759,54 @@
                     <label for="cfg-tg-timeout">Timeout (detik)</label>
                     <input type="number" id="cfg-tg-timeout" min="1" value="10">
                   </div>
+                  <div class="form-field">
+                    <label for="cfg-tg-allowed-users">Allowed User IDs (pisahkan koma)</label>
+                    <input type="text" id="cfg-tg-allowed-users" placeholder="123456789, 987654321">
+                  </div>
+                  <div class="form-field" style="justify-content:end;">
+                    <label class="ui-switch" title="Aktifkan/nonaktifkan Bot Telegram interaktif Dept IT">
+                      <input type="checkbox" id="cfg-tg-bot-enabled">
+                      <span class="ui-switch-track"><span class="ui-switch-thumb"></span></span>
+                      <span class="ui-switch-text">Bot Dept IT Aktif</span>
+                    </label>
+                  </div>
                 </div>
                 <p class="hint" style="margin:8px 0 0;">Tip: Buat bot di @BotFather, isi <code>telegram.bot_token</code> di config.json / .env, kirim 1 pesan ke bot/grup, lalu klik <strong>Deteksi Chat ID</strong>.</p>
                 <div id="cfg-tg-secrets" class="cfg-secret-bar"></div>
+              </div>
+
+              <!-- 11. Uptime Monitor -->
+              <div class="cfg-card" data-cfg-group="system">
+                <div class="cfg-card-head">
+                  <div class="cfg-card-title">
+                    <h3>11. Uptime Monitor Dept IT</h3>
+                  </div>
+                  <div class="cfg-card-actions">
+                    <label class="ui-switch" title="Aktifkan/nonaktifkan worker Uptime Monitor">
+                      <input type="checkbox" id="cfg-uptime-enabled">
+                      <span class="ui-switch-track"><span class="ui-switch-thumb"></span></span>
+                      <span class="ui-switch-text">Aktif</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="cfg-form-grid">
+                  <div class="form-field">
+                    <label for="cfg-uptime-interval">Interval Cek Default (detik)</label>
+                    <input type="number" id="cfg-uptime-interval" min="10" value="60">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-uptime-timeout">Timeout Probe (detik)</label>
+                    <input type="number" id="cfg-uptime-timeout" min="1" max="30" value="5">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-uptime-threshold">Threshold Gagal Beruntun</label>
+                    <input type="number" id="cfg-uptime-threshold" min="1" max="20" value="3">
+                  </div>
+                  <div class="form-field">
+                    <label for="cfg-uptime-retention">Retensi Insiden (hari)</label>
+                    <input type="number" id="cfg-uptime-retention" min="1" max="365" value="30">
+                  </div>
+                </div>
               </div>
 
               <!-- 10. Jadwal Sinkronisasi Utama & UI -->
@@ -1616,6 +1666,124 @@
                       </tr>
                     </thead>
                     <tbody id="wa-history-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- UPTIME & BOT IT PAGE -->
+          <section id="page-uptime" class="page" aria-label="Uptime Monitor dan Bot Telegram Dept IT">
+            <div class="card toolbar">
+              <div>
+                <h2 style="margin:0; font-size:1.05rem;">Uptime Monitor &amp; Bot Telegram Dept IT</h2>
+                <p id="uptime-status-banner" class="hint" style="margin:4px 0 0;">Memuat status monitor...</p>
+              </div>
+              <div class="spacer"></div>
+              <button id="uptime-refresh-btn" class="btn" type="button">Refresh</button>
+              <button id="uptime-check-now-btn" class="btn btn-primary" type="button">Cek Semua Sekarang</button>
+            </div>
+
+            <div class="metrics-grid" role="group" aria-label="Ringkasan Uptime">
+              <div class="metric-card">
+                <span class="metric-title">Total Target</span>
+                <span id="up-kpi-total" class="metric-value mono">0</span>
+                <span class="metric-sub">Sistem + Kustom</span>
+              </div>
+              <div class="metric-card metric-ok">
+                <span class="metric-title">UP</span>
+                <span id="up-kpi-up" class="metric-value mono">0</span>
+                <span class="metric-sub">Layanan normal</span>
+              </div>
+              <div class="metric-card metric-err">
+                <span class="metric-title">DOWN</span>
+                <span id="up-kpi-down" class="metric-value mono">0</span>
+                <span class="metric-sub">Gagal melebihi threshold</span>
+              </div>
+              <div class="metric-card">
+                <span class="metric-title">Bot Telegram Dept IT</span>
+                <span id="up-kpi-bot" class="metric-value mono">-</span>
+                <span id="up-kpi-bot-sub" class="metric-sub">Perintah: /uptime /status /cekwa /pasien /bor /igd</span>
+              </div>
+            </div>
+
+            <div class="card" style="margin-bottom:16px;">
+              <div class="wa-card-head">
+                <h3 style="margin:0;">Daftar Target Monitor</h3>
+              </div>
+              <div class="table-wrap small-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Nama Target</th>
+                      <th>Tipe</th>
+                      <th>Endpoint</th>
+                      <th>Status</th>
+                      <th>Latensi</th>
+                      <th>Terakhir Dicek</th>
+                      <th>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="uptime-targets-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="wa-two-col">
+              <div class="card">
+                <div class="wa-card-head">
+                  <h3 style="margin:0;">Tambah Target Kustom</h3>
+                </div>
+                <form id="uptime-add-form" class="cfg-form-grid" style="margin-top:10px;">
+                  <div class="form-field">
+                    <label for="up-form-name">Nama Layanan</label>
+                    <input type="text" id="up-form-name" required placeholder="mis. SIMRS Web / Router Mikrotik">
+                  </div>
+                  <div class="form-field">
+                    <label for="up-form-kind">Tipe Probe</label>
+                    <select id="up-form-kind">
+                      <option value="http">HTTP / HTTPS URL</option>
+                      <option value="tcp">TCP Host:Port</option>
+                    </select>
+                  </div>
+                  <div class="form-field cfg-form-full">
+                    <label for="up-form-target">Target (URL atau host:port)</label>
+                    <input type="text" id="up-form-target" required placeholder="http://192.168.1.10:8080 atau 192.168.1.10:3306">
+                  </div>
+                  <div class="form-field">
+                    <label for="up-form-interval">Interval (detik)</label>
+                    <input type="number" id="up-form-interval" min="10" max="3600" value="60">
+                  </div>
+                  <div class="form-field">
+                    <label for="up-form-timeout">Timeout (detik)</label>
+                    <input type="number" id="up-form-timeout" min="1" max="30" value="5">
+                  </div>
+                  <div class="form-field">
+                    <label for="up-form-threshold">Threshold Gagal</label>
+                    <input type="number" id="up-form-threshold" min="1" max="20" value="3">
+                  </div>
+                  <div class="form-field" style="justify-content:end;">
+                    <button id="up-form-submit-btn" class="btn btn-primary" type="submit">Tambah Target</button>
+                  </div>
+                </form>
+                <p id="up-form-status" class="hint" aria-live="polite" style="margin:8px 0 0;"></p>
+              </div>
+
+              <div class="card">
+                <div class="wa-card-head">
+                  <h3 style="margin:0;">Riwayat Insiden (Auto-Prune 30 Hari)</h3>
+                </div>
+                <div class="table-wrap small-table" style="margin-top:10px;">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Waktu</th>
+                        <th>Target</th>
+                        <th>Event</th>
+                        <th>Detail</th>
+                      </tr>
+                    </thead>
+                    <tbody id="uptime-incidents-tbody"></tbody>
                   </table>
                 </div>
               </div>

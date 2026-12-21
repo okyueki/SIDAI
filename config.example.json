@@ -87,7 +87,17 @@
     "bot_token": "",
     "chat_id": "",
     "thread_id": "",
-    "timeout_seconds": 10
+    "timeout_seconds": 10,
+    "bot_enabled": false,
+    "allowed_user_ids": ""
+  },
+  "uptime": {
+    "enabled": false,
+    "state_db_path": "data/uptime.db",
+    "default_interval_seconds": 60,
+    "default_timeout_seconds": 5,
+    "default_failure_threshold": 3,
+    "retention_days": 30
   },
   "sync": {
     "interval_minutes": 5,

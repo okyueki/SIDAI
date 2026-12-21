@@ -1877,39 +1877,45 @@ class SatuSehatSyncEngine:
             return worker_fn(row)
 
         workers = min(self._max_workers, len(rows))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            future_map = {pool.submit(_guarded_worker, row): row for row in rows}
-            for fut in as_completed(future_map):
-                row = future_map[fut]
-                summary.processed += 1
-                no_rawat = str(row.get("no_rawat") or "").strip() or None
-                try:
-                    ok, skipped, msg, persist_arg = fut.result()
-                except Exception as exc:
-                    ok, skipped, msg, persist_arg = (False, False, str(exc), None)
+        try:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                future_map = {pool.submit(_guarded_worker, row): row for row in rows}
+                for fut in as_completed(future_map):
+                    row = future_map[fut]
+                    summary.processed += 1
+                    no_rawat = str(row.get("no_rawat") or "").strip() or None
+                    try:
+                        ok, skipped, msg, persist_arg = fut.result()
+                    except Exception as exc:
+                        ok, skipped, msg, persist_arg = (False, False, str(exc), None)
 
-                if skipped:
-                    summary.skipped += 1
-                    skip_reasons[msg] += 1
-                    continue
+                    if skipped:
+                        summary.skipped += 1
+                        skip_reasons[msg] += 1
+                        continue
 
-                if ok:
-                    if save_fn is not None and persist_arg is not None:
-                        try:
-                            save_fn(row, persist_arg)
-                        except Exception as exc:
-                            summary.failed += 1
-                            err = f"{resource_name} simpan lokal gagal: {exc}"
-                            summary.errors.append(err)
-                            self._emit(on_event, "error", err, no_rawat=no_rawat)
-                            continue
-                    summary.succeeded += 1
-                    summary.by_resource[resource_name] = summary.by_resource.get(resource_name, 0) + 1
-                    self._emit(on_event, "success", msg, no_rawat=no_rawat)
-                else:
-                    summary.failed += 1
-                    summary.errors.append(msg)
-                    self._emit(on_event, "warning", msg, no_rawat=no_rawat)
+                    if ok:
+                        if save_fn is not None and persist_arg is not None:
+                            try:
+                                save_fn(row, persist_arg)
+                            except Exception as exc:
+                                summary.failed += 1
+                                err = f"{resource_name} simpan lokal gagal: {exc}"
+                                summary.errors.append(err)
+                                self._emit(on_event, "error", err, no_rawat=no_rawat)
+                                continue
+                        summary.succeeded += 1
+                        summary.by_resource[resource_name] = summary.by_resource.get(resource_name, 0) + 1
+                        self._emit(on_event, "success", msg, no_rawat=no_rawat)
+                    else:
+                        summary.failed += 1
+                        summary.errors.append(msg)
+                        self._emit(on_event, "warning", msg, no_rawat=no_rawat)
+        finally:
+            for client in (self._client, self._orthanc_client):
+                prune_fn = getattr(client, "prune_dead_sessions", None)
+                if callable(prune_fn):
+                    prune_fn()
 
     def _resolve_ids(
         self, row: dict[str, Any], *, need_practitioner: bool = False
@@ -2912,6 +2918,32 @@ class SatuSehatSyncEngine:
         )
         summary.timings["DicomRouter"] = round(time.perf_counter() - started, 3)
 
+    def run_dicom_router_cycle(
+        self,
+        tgl1: date,
+        tgl2: date,
+        *,
+        no_rawat: str | None = None,
+        on_event: Callable[[SyncEvent], None] | None = None,
+    ) -> SatuSehatSyncSummary:
+        """Execute only the Orthanc -> DICOM Router forwarding phase (isolated from FHIR)."""
+        clean_nr = (no_rawat or "").strip() or None
+        summary = SatuSehatSyncSummary(mode="dicom")
+        if self._orthanc_client is None or not self._orthanc_client.is_enabled():
+            return summary
+        unavailable: list[str] = []
+        skip_reasons: Counter[str] = Counter()
+        self._run_dicom_router_phase(
+            tgl1,
+            tgl2,
+            no_rawat=clean_nr,
+            summary=summary,
+            unavailable=unavailable,
+            skip_reasons=skip_reasons,
+            on_event=on_event,
+        )
+        return summary
+
     def run_cycle(
         self,
         tgl1: date,
@@ -2920,6 +2952,7 @@ class SatuSehatSyncEngine:
         fast_only: bool = False,
         no_rawat: str | None = None,
         sync_medication_master: bool | None = None,
+        include_dicom_router: bool = True,
         on_event: Callable[[SyncEvent], None] | None = None,
     ) -> SatuSehatSyncSummary:
         """Execute fast Encounter check, single ``no_rawat`` manual sync, or full clinical batch."""
@@ -2992,15 +3025,16 @@ class SatuSehatSyncEngine:
                     on_event=on_event,
                 ),
             )
-            self._run_dicom_router_phase(
-                tgl1,
-                tgl2,
-                no_rawat=clean_nr,
-                summary=summary,
-                unavailable=unavailable,
-                skip_reasons=skip_reasons,
-                on_event=on_event,
-            )
+            if include_dicom_router:
+                self._run_dicom_router_phase(
+                    tgl1,
+                    tgl2,
+                    no_rawat=clean_nr,
+                    summary=summary,
+                    unavailable=unavailable,
+                    skip_reasons=skip_reasons,
+                    on_event=on_event,
+                )
         else:
             if run_med_master and not clean_nr:
                 _timed(
@@ -3400,15 +3434,16 @@ class SatuSehatSyncEngine:
                         on_event=on_event,
                     ),
                 )
-            self._run_dicom_router_phase(
-                tgl1,
-                tgl2,
-                no_rawat=clean_nr,
-                summary=summary,
-                unavailable=unavailable,
-                skip_reasons=skip_reasons,
-                on_event=on_event,
-            )
+            if include_dicom_router:
+                self._run_dicom_router_phase(
+                    tgl1,
+                    tgl2,
+                    no_rawat=clean_nr,
+                    summary=summary,
+                    unavailable=unavailable,
+                    skip_reasons=skip_reasons,
+                    on_event=on_event,
+                )
 
         if self._is_rate_limit_tripped():
             self._emit(

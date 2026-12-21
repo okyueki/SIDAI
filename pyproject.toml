@@ -8,6 +8,8 @@ dependencies = [
     "PyMySQL>=1.1.0",
     "requests>=2.32.0",
     "cryptography>=44.0.0",
+    "aiogram>=3.0,<4.0",
+    "aiohttp>=3.10.0",
 ]
 
 [project.optional-dependencies]

@@ -154,26 +154,27 @@ class WaStateStore:
         self._lock = threading.RLock()
         if db_path != ":memory:":
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._memory_conn: sqlite3.Connection | None = None
-        if db_path == ":memory:":
-            self._memory_conn = sqlite3.connect(":memory:", check_same_thread=False)
-            self._memory_conn.row_factory = sqlite3.Row
+        self._conn = sqlite3.connect(db_path, timeout=10.0, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        if db_path != ":memory:":
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA busy_timeout=5000")
         self._init_schema()
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
         with self._lock:
-            if self._memory_conn is not None:
-                yield self._memory_conn
-                return
-            conn = sqlite3.connect(self._db_path, timeout=10.0, check_same_thread=False)
-            conn.row_factory = sqlite3.Row
             try:
-                conn.execute("PRAGMA journal_mode=WAL")
-                conn.execute("PRAGMA busy_timeout=5000")
-                yield conn
-            finally:
-                conn.close()
+                yield self._conn
+                self._conn.commit()
+            except Exception:
+                self._conn.rollback()
+                raise
+
+    def close(self) -> None:
+        """Close the persistent SQLite connection."""
+        with self._lock:
+            self._conn.close()
 
     def _init_schema(self) -> None:
         now_iso = datetime.now().isoformat(timespec="seconds")

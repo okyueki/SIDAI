@@ -9,6 +9,7 @@ import json
 import threading
 import time
 from typing import Any
+import weakref
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -73,18 +74,47 @@ class ThreadLocalSessionMixin:
         self._injected_session = session
         self._pool_size = pool_size
         self._thread_local = threading.local()
-        self._owned_sessions: list[requests.Session] = []
+        self._owned_sessions: list[tuple[weakref.ref[threading.Thread], requests.Session]] = []
         self._sessions_lock = threading.Lock()
+
+    def _collect_dead_sessions_locked(self) -> list[requests.Session]:
+        stale: list[requests.Session] = []
+        alive: list[tuple[weakref.ref[threading.Thread], requests.Session]] = []
+        for thread_ref, sess in self._owned_sessions:
+            thr = thread_ref()
+            if thr is None or not thr.is_alive():
+                stale.append(sess)
+            else:
+                alive.append((thread_ref, sess))
+        self._owned_sessions = alive
+        return stale
+
+    def prune_dead_sessions(self) -> int:
+        """Close and drop HTTP sessions owned by threads that have already exited."""
+        if self._injected_session is not None:
+            return 0
+        with self._sessions_lock:
+            stale = self._collect_dead_sessions_locked()
+        for sess in stale:
+            with suppress(Exception):
+                sess.close()
+        return len(stale)
 
     def _get_session(self) -> requests.Session:
         if self._injected_session is not None:
             return self._injected_session
         sess = getattr(self._thread_local, "session", None)
-        if sess is None:
-            sess = _build_pooled_session(self._pool_size) if self._pool_size > 0 else requests.Session()
-            self._thread_local.session = sess
-            with self._sessions_lock:
-                self._owned_sessions.append(sess)
+        if sess is not None:
+            return sess
+        sess = _build_pooled_session(self._pool_size) if self._pool_size > 0 else requests.Session()
+        self._thread_local.session = sess
+        current_thread = threading.current_thread()
+        with self._sessions_lock:
+            stale = self._collect_dead_sessions_locked()
+            self._owned_sessions.append((weakref.ref(current_thread), sess))
+        for old_sess in stale:
+            with suppress(Exception):
+                old_sess.close()
         return sess
 
     def close(self) -> None:
@@ -95,8 +125,9 @@ class ThreadLocalSessionMixin:
                 with suppress(Exception):
                     close_fn()
             return
+        self._thread_local.session = None
         with self._sessions_lock:
-            sessions = list(self._owned_sessions)
+            sessions = [sess for _ref, sess in self._owned_sessions]
             self._owned_sessions.clear()
         for sess in sessions:
             with suppress(Exception):

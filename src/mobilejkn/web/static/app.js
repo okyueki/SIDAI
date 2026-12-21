@@ -143,6 +143,9 @@
     if (key === "wareport" && typeof window.initWaReportPage === "function") {
       void window.initWaReportPage();
     }
+    if (key === "uptime" && typeof window.initUptimePage === "function") {
+      void window.initUptimePage();
+    }
     if (key === "diagnostics") {
       void loadPublicConfig();
     }
@@ -1017,7 +1020,17 @@
       setVal("cfg-tg-chat", tgCfg.chat_id ?? tgCfg.telegram_chat_id);
       setVal("cfg-tg-thread", tgCfg.thread_id ?? tgCfg.telegram_thread_id);
       setVal("cfg-tg-timeout", tgCfg.timeout_seconds);
+      setVal("cfg-tg-allowed-users", tgCfg.allowed_user_ids ?? "");
+      setChk("cfg-tg-bot-enabled", Boolean(tgCfg.bot_enabled));
       renderSecretPills("cfg-tg-secrets", [["Bot Token", tgCfg.has_bot_token]]);
+    }
+
+    if (cfg.uptime) {
+      setChk("cfg-uptime-enabled", cfg.uptime.enabled);
+      setVal("cfg-uptime-interval", cfg.uptime.default_interval_seconds);
+      setVal("cfg-uptime-timeout", cfg.uptime.default_timeout_seconds);
+      setVal("cfg-uptime-threshold", cfg.uptime.default_failure_threshold);
+      setVal("cfg-uptime-retention", cfg.uptime.retention_days);
     }
 
     if (cfg.sync) {
@@ -1102,6 +1115,15 @@
         chat_id: val("cfg-tg-chat"),
         thread_id: val("cfg-tg-thread"),
         timeout_seconds: num("cfg-tg-timeout", 10),
+        bot_enabled: chk("cfg-tg-bot-enabled"),
+        allowed_user_ids: val("cfg-tg-allowed-users"),
+      },
+      uptime: {
+        enabled: chk("cfg-uptime-enabled"),
+        default_interval_seconds: num("cfg-uptime-interval", 60),
+        default_timeout_seconds: num("cfg-uptime-timeout", 5),
+        default_failure_threshold: num("cfg-uptime-threshold", 3),
+        retention_days: num("cfg-uptime-retention", 30),
       },
       sync: {
         interval_minutes: num("cfg-sync-interval", 5),
