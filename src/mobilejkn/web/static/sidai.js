@@ -15,7 +15,24 @@
     { label: "Diagnostik & Config", group: "Sistem", action: () => goPage("diagnostics") },
     { label: "Aksi: Sync BPJS Sekarang", group: "Aksi cepat", action: () => void triggerSyncBpjs() },
     { label: "Aksi: Cek Semua Uptime", group: "Aksi cepat", action: () => void triggerUptimeCheck() },
+    { label: "Aksi: Ganti Tema Light / Dark", group: "Tampilan", action: () => toggleTheme() },
   ];
+
+  function toggleTheme() {
+    const isLight = document.documentElement.getAttribute("data-theme") === "light";
+    if (isLight) {
+      document.documentElement.removeAttribute("data-theme");
+      try { localStorage.setItem("sidai-theme", "dark"); } catch (_e) {}
+      sidaiToast("Tema Dark NOC aktif", "info");
+    } else {
+      document.documentElement.setAttribute("data-theme", "light");
+      try { localStorage.setItem("sidai-theme", "light"); } catch (_e) {}
+      sidaiToast("Tema White / Light aktif", "info");
+    }
+    if (document.getElementById("page-beranda")?.classList.contains("active")) {
+      void refreshBeranda();
+    }
+  }
 
   let cmdIndex = 0;
   let cmdFiltered = CMD_ITEMS.slice();
@@ -143,12 +160,15 @@
     const area1 = `${line1} L ${p1[p1.length - 1][0].toFixed(1)},${padT + plotH} L ${p1[0][0].toFixed(1)},${padT + plotH} Z`;
     const area2 = `${line2} L ${p2[p2.length - 1][0].toFixed(1)},${padT + plotH} L ${p2[0][0].toFixed(1)},${padT + plotH} Z`;
 
+    const isLight = document.documentElement.getAttribute("data-theme") === "light";
+    const gridStroke = isLight ? "#e2e8f0" : "#1f2937";
+    const labelFill = isLight ? "#64748b" : "#64748b";
     const gridLines = [0, 0.25, 0.5, 0.75, 1]
       .map((f) => {
         const y = (padT + plotH - f * plotH).toFixed(1);
         const val = Math.round(maxV * f);
-        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#1f2937" stroke-width="1"/>
-                <text x="${padL - 6}" y="${Number(y) + 3}" text-anchor="end" fill="#64748b" font-size="9" font-family="JetBrains Mono, monospace">${val}</text>`;
+        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${gridStroke}" stroke-width="1"/>
+                <text x="${padL - 6}" y="${Number(y) + 3}" text-anchor="end" fill="${labelFill}" font-size="9" font-family="JetBrains Mono, monospace">${val}</text>`;
       })
       .join("");
 
@@ -488,6 +508,7 @@
     });
 
     document.getElementById("sidai-cmdk-btn")?.addEventListener("click", openCmdk);
+    document.getElementById("sidai-theme-btn")?.addEventListener("click", toggleTheme);
     document.getElementById("sidai-cmdk")?.addEventListener("click", (ev) => {
       if (ev.target.id === "sidai-cmdk") closeCmdk();
       const row = ev.target.closest("[data-cmdk-idx]");
