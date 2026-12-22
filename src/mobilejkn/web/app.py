@@ -44,6 +44,8 @@ from mobilejkn.services.service_detector import (
 from mobilejkn.services.sync_engine import MobileJknSyncEngine, SyncEvent
 from mobilejkn.services.task_calculator import _normalize_time_str, indonesian_day_name
 from mobilejkn.web.dbsync_routes import dbsync_router
+from mobilejkn.web.uptime_routes import uptime_router
+from mobilejkn.web.analytics_routes import analytics_router
 from mobilejkn.web.wa_routes import wa_router
 
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -195,7 +197,7 @@ async def stream_events(
                 id=str(last_state_seq),
             )
         else:
-            await asyncio.sleep(0.25)
+            await asyncio.sleep(0.5)
 
 
 @router.post("/api/sync/trigger")
@@ -1188,6 +1190,8 @@ def create_app(
     fastapi_app.include_router(router)
     fastapi_app.include_router(dbsync_router)
     fastapi_app.include_router(wa_router)
+    fastapi_app.include_router(uptime_router)
+    fastapi_app.include_router(analytics_router)
     fastapi_app.frontend("/", directory=str(_STATIC_DIR), check_dir=False)
     return fastapi_app
 

@@ -171,6 +171,33 @@ class TelegramConfig:
     chat_id: str = ""
     thread_id: str = ""
     timeout_seconds: int = 10
+    bot_enabled: bool = False
+    allowed_user_ids: str = ""
+
+
+@dataclass
+class UptimeConfig:
+    """Async uptime monitor settings."""
+
+    enabled: bool = False
+    state_db_path: str = "data/uptime.db"
+    default_interval_seconds: int = 60
+    default_timeout_seconds: int = 5
+    default_failure_threshold: int = 3
+    retention_days: int = 30
+
+
+@dataclass
+class AnalyticsConfig:
+    """Lightweight log analytics, template mining, and streaming anomaly settings."""
+
+    enabled: bool = True
+    state_db_path: str = ""
+    raw_retention_days: int = 30
+    rollup_retention_days: int = 730
+    flush_interval_seconds: int = 5
+    analyze_interval_minutes: int = 15
+    stuck_retry_threshold: int = 3
 
 
 WaAlertConfig = TelegramConfig
@@ -189,6 +216,8 @@ class AppConfig:
     db_sync: DbSyncConfig = field(default_factory=DbSyncConfig)
     evolution: EvolutionConfig = field(default_factory=EvolutionConfig)
     telegram: TelegramConfig = field(default_factory=TelegramConfig)
+    uptime: UptimeConfig = field(default_factory=UptimeConfig)
+    analytics: AnalyticsConfig = field(default_factory=AnalyticsConfig)
     sync: SyncConfig = field(default_factory=SyncConfig)
     ui: UiConfig = field(default_factory=UiConfig)
 
@@ -270,6 +299,10 @@ def validate_config(config: AppConfig) -> AppConfig:
         ("db_sync.backup_timeout_seconds", config.db_sync.backup_timeout_seconds, 1, None),
         ("evolution.timeout_seconds", config.evolution.timeout_seconds, 1, None),
         ("telegram.timeout_seconds", config.telegram.timeout_seconds, 1, None),
+        ("uptime.default_interval_seconds", config.uptime.default_interval_seconds, 10, None),
+        ("uptime.default_timeout_seconds", config.uptime.default_timeout_seconds, 1, 30),
+        ("uptime.default_failure_threshold", config.uptime.default_failure_threshold, 1, 20),
+        ("uptime.retention_days", config.uptime.retention_days, 1, 365),
         ("sync.interval_minutes", config.sync.interval_minutes, 1, None),
         ("sync.trigger_second", config.sync.trigger_second, 0, 59),
         ("ui.max_log_lines", config.ui.max_log_lines, 1, None),
@@ -347,6 +380,8 @@ def load_config(path: Path) -> AppConfig:
         db_sync=_build_section(DbSyncConfig, raw_data, "db_sync"),
         evolution=_build_section(EvolutionConfig, raw_data, "evolution"),
         telegram=tg_cfg,
+        uptime=_build_section(UptimeConfig, raw_data, "uptime"),
+        analytics=_build_section(AnalyticsConfig, raw_data, "analytics"),
         sync=_build_section(SyncConfig, raw_data, "sync"),
         ui=_build_section(UiConfig, raw_data, "ui"),
     )
@@ -367,6 +402,8 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
     db_sync = DbSyncConfig(**asdict(config.db_sync))
     evolution = EvolutionConfig(**asdict(config.evolution))
     telegram = TelegramConfig(**asdict(config.telegram))
+    uptime = UptimeConfig(**asdict(config.uptime))
+    analytics = AnalyticsConfig(**asdict(config.analytics))
     sync = SyncConfig(**asdict(config.sync))
     ui = UiConfig(**asdict(config.ui))
 
@@ -448,6 +485,14 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
         ("MJKN_TELEGRAM_CHAT_ID", telegram, "chat_id", str),
         ("MJKN_TELEGRAM_THREAD_ID", telegram, "thread_id", str),
         ("MJKN_TELEGRAM_TIMEOUT_SECONDS", telegram, "timeout_seconds", int),
+        ("MJKN_TELEGRAM_BOT_ENABLED", telegram, "bot_enabled", bool),
+        ("MJKN_TELEGRAM_ALLOWED_USER_IDS", telegram, "allowed_user_ids", str),
+        ("MJKN_UPTIME_ENABLED", uptime, "enabled", bool),
+        ("MJKN_UPTIME_STATE_DB_PATH", uptime, "state_db_path", str),
+        ("MJKN_UPTIME_INTERVAL_SECONDS", uptime, "default_interval_seconds", int),
+        ("MJKN_UPTIME_TIMEOUT_SECONDS", uptime, "default_timeout_seconds", int),
+        ("MJKN_UPTIME_FAILURE_THRESHOLD", uptime, "default_failure_threshold", int),
+        ("MJKN_UPTIME_RETENTION_DAYS", uptime, "retention_days", int),
         ("MJKN_SYNC_INTERVAL_MINUTES", sync, "interval_minutes", int),
         ("MJKN_SYNC_TRIGGER_SECOND", sync, "trigger_second", int),
         ("MJKN_SYNC_DAILY_RESET_TIME", sync, "daily_reset_time", str),
@@ -480,6 +525,8 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
             db_sync=db_sync,
             evolution=evolution,
             telegram=telegram,
+            uptime=uptime,
+            analytics=analytics,
             sync=sync,
             ui=ui,
         )
@@ -539,6 +586,15 @@ _NON_SECRET_SERVICE_FIELDS: dict[str, tuple[str, ...]] = {
         "chat_id",
         "thread_id",
         "timeout_seconds",
+        "bot_enabled",
+        "allowed_user_ids",
+    ),
+    "uptime": (
+        "enabled",
+        "default_interval_seconds",
+        "default_timeout_seconds",
+        "default_failure_threshold",
+        "retention_days",
     ),
     "sync": ("interval_minutes", "trigger_second", "daily_reset_time"),
     "ui": ("max_log_lines",),
@@ -736,7 +792,10 @@ def sanitize_config_for_display(config: AppConfig) -> dict[str, Any]:
             "chat_id": config.telegram.chat_id,
             "thread_id": config.telegram.thread_id,
             "timeout_seconds": config.telegram.timeout_seconds,
+            "bot_enabled": config.telegram.bot_enabled,
+            "allowed_user_ids": config.telegram.allowed_user_ids,
         },
+        "uptime": asdict(config.uptime),
         "sync": asdict(config.sync),
         "ui": asdict(config.ui),
     }

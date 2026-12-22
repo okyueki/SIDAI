@@ -114,7 +114,7 @@
     const key = btn.dataset.page;
     state.activePage = key;
     document.getElementById(`page-${key}`).classList.add("active");
-    const labelSpan = btn.querySelector("span:last-child");
+    const labelSpan = btn.querySelector(".sidai-nav-label") || btn.querySelector("span:last-child");
     document.getElementById("page-title").textContent = (labelSpan ? labelSpan.textContent : btn.textContent).trim();
     setDrawerOpen(false);
     const scroller = document.getElementById("main-content");
@@ -142,6 +142,15 @@
     }
     if (key === "wareport" && typeof window.initWaReportPage === "function") {
       void window.initWaReportPage();
+    }
+    if (key === "uptime" && typeof window.initUptimePage === "function") {
+      void window.initUptimePage();
+    }
+    if (key === "beranda" && typeof window.initBerandaPage === "function") {
+      void window.initBerandaPage();
+    }
+    if (key === "analytics" && typeof window.initAnalyticsPage === "function") {
+      void window.initAnalyticsPage();
     }
     if (key === "diagnostics") {
       void loadPublicConfig();
@@ -1017,7 +1026,17 @@
       setVal("cfg-tg-chat", tgCfg.chat_id ?? tgCfg.telegram_chat_id);
       setVal("cfg-tg-thread", tgCfg.thread_id ?? tgCfg.telegram_thread_id);
       setVal("cfg-tg-timeout", tgCfg.timeout_seconds);
+      setVal("cfg-tg-allowed-users", tgCfg.allowed_user_ids ?? "");
+      setChk("cfg-tg-bot-enabled", Boolean(tgCfg.bot_enabled));
       renderSecretPills("cfg-tg-secrets", [["Bot Token", tgCfg.has_bot_token]]);
+    }
+
+    if (cfg.uptime) {
+      setChk("cfg-uptime-enabled", cfg.uptime.enabled);
+      setVal("cfg-uptime-interval", cfg.uptime.default_interval_seconds);
+      setVal("cfg-uptime-timeout", cfg.uptime.default_timeout_seconds);
+      setVal("cfg-uptime-threshold", cfg.uptime.default_failure_threshold);
+      setVal("cfg-uptime-retention", cfg.uptime.retention_days);
     }
 
     if (cfg.sync) {
@@ -1102,6 +1121,15 @@
         chat_id: val("cfg-tg-chat"),
         thread_id: val("cfg-tg-thread"),
         timeout_seconds: num("cfg-tg-timeout", 10),
+        bot_enabled: chk("cfg-tg-bot-enabled"),
+        allowed_user_ids: val("cfg-tg-allowed-users"),
+      },
+      uptime: {
+        enabled: chk("cfg-uptime-enabled"),
+        default_interval_seconds: num("cfg-uptime-interval", 60),
+        default_timeout_seconds: num("cfg-uptime-timeout", 5),
+        default_failure_threshold: num("cfg-uptime-threshold", 3),
+        retention_days: num("cfg-uptime-retention", 30),
       },
       sync: {
         interval_minutes: num("cfg-sync-interval", 5),
@@ -1114,8 +1142,10 @@
     };
 
     const st = document.getElementById("diag-status-label");
+    const dirtyLbl = document.getElementById("cfg-dirty-label");
     const saveBtn = document.getElementById("cfg-save-all-btn");
     if (saveBtn) saveBtn.disabled = true;
+    if (dirtyLbl) dirtyLbl.textContent = "Menyimpan & menerapkan pengaturan...";
     try {
       const updated = await api("/api/config/services", {
         method: "PUT",
@@ -1125,8 +1155,10 @@
       st.textContent = "Pengaturan layanan disimpan & diterapkan langsung ke worker.";
       st.className = "hint ok";
     } catch (err) {
-      st.textContent = `Gagal menyimpan konfigurasi: ${err.message}`;
+      const msg = `Gagal menyimpan konfigurasi: ${err.message}`;
+      st.textContent = msg;
       st.className = "hint error";
+      if (dirtyLbl) dirtyLbl.textContent = msg;
     } finally {
       if (saveBtn) saveBtn.disabled = false;
     }

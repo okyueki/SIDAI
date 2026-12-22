@@ -6,6 +6,10 @@ services:
     image: khanza-mobilejkn-service:latest
     container_name: khanza-mobilejkn
     restart: unless-stopped
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
     logging:
       driver: "json-file"
       options:

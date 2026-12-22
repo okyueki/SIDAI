@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import deque
 from collections.abc import Callable
 from contextlib import suppress
@@ -11,6 +12,8 @@ import logging
 from pathlib import Path
 import threading
 from typing import Any
+
+import aiohttp
 
 from mobilejkn.bpjs.aplicares_client import AplicaresClient
 from mobilejkn.bpjs.client import MobileJknClient
@@ -32,7 +35,11 @@ from mobilejkn.services.scheduler import (
     should_trigger_sync,
 )
 from mobilejkn.services.sync_engine import MobileJknSyncEngine, SyncEvent, SyncSummary
+from mobilejkn.services.uptime_prober import run_probe_cycle
+from mobilejkn.services.uptime_state import UptimeStateStore, resolve_uptime_db_path
+from mobilejkn.services.log_analytics import LogAnalyticsService
 from mobilejkn.whatsapp import EvolutionClient, TelegramAlertClient
+from mobilejkn.whatsapp.telegram_bot import run_telegram_bot_loop
 
 logger = logging.getLogger("mobilejkn.runner")
 
@@ -73,13 +80,20 @@ class SyncRunner:
         self._ss_lock = threading.RLock()
         self._ss_wake_event = threading.Event()
         self._ss_thread: threading.Thread | None = None
+        self._dicom_lock = threading.RLock()
+        self._dicom_wake_event = threading.Event()
+        self._dicom_thread: threading.Thread | None = None
         self._wa_wake_event = threading.Event()
         self._wa_thread: threading.Thread | None = None
+        self._uptime_thread: threading.Thread | None = None
+        self._uptime_loop: asyncio.AbstractEventLoop | None = None
+        self._uptime_stop_async: asyncio.Event | None = None
 
         self._is_syncing = False
         self._is_aplicares_syncing = False
         self._is_mwl_syncing = False
         self._is_satusehat_syncing = False
+        self._is_dicom_syncing = False
         self._paused = False
         self._stop_requested = False
         self._manual_requested = False
@@ -88,6 +102,7 @@ class SyncRunner:
         self._last_mwl_tick: datetime | None = None
         self._last_ss_fast_tick: datetime | None = None
         self._last_ss_batch_tick: datetime | None = None
+        self._last_dicom_tick: datetime | None = None
         self._ss_manual_request: tuple[bool, date | None, date | None] | None = None
         self._ss_manual_pending = False
         self._ss_countdown_seconds = 0
@@ -105,6 +120,7 @@ class SyncRunner:
         self._last_mwl_at: datetime | None = None
         self._last_satusehat_summary: SatuSehatSyncSummary | None = None
         self._last_satusehat_at: datetime | None = None
+        self._summary_cache: dict[str, tuple[Any, dict[str, Any] | None]] = {}
         self._sync_notes: dict[str, str] = {}
         self._logs: deque[dict[str, Any]] = deque(
             maxlen=max(1, int(config.ui.max_log_lines))
@@ -133,9 +149,7 @@ class SyncRunner:
         self._ss_repo: SatuSehatRepository | None = SatuSehatRepository(self._ss_db)
         self._ss_client: SatuSehatClient | None = SatuSehatClient(config.satusehat)
         self._orthanc_client: OrthancClient | None = OrthancClient(config.orthanc)
-        state_db_path = config.satusehat.state_db_path.strip() or (
-            "/app/data/satusehat_state.db" if Path("/app/data").is_dir() else ""
-        )
+        state_db_path = self._resolve_state_db_path(config)
         self._ss_engine: SatuSehatSyncEngine | None = SatuSehatSyncEngine(
             self._ss_repo,
             self._ss_client,
@@ -146,6 +160,18 @@ class SyncRunner:
             state_db_path=state_db_path or None,
             allergy_mapping_path=config.satusehat.allergy_mapping_path.strip() or None,
             orthanc_client=self._orthanc_client,
+        )
+        # Isolated DB manager + Orthanc client so slow PACS forwarding never blocks Satu Sehat FHIR sync.
+        self._dicom_db: DatabaseManager | None = DatabaseManager(config.database)
+        self._dicom_repo: SatuSehatRepository | None = SatuSehatRepository(self._dicom_db)
+        self._dicom_orthanc_client: OrthancClient | None = OrthancClient(config.orthanc)
+        self._dicom_engine: SatuSehatSyncEngine | None = SatuSehatSyncEngine(
+            self._dicom_repo,
+            self._ss_client,
+            organization_id=config.satusehat.organization_id,
+            max_workers=1,
+            state_db_path=state_db_path or None,
+            orthanc_client=self._dicom_orthanc_client,
         )
         # Isolated DB manager, SQLite state, and Evolution/Telegram clients for WA daily report.
         self._wa_db: DatabaseManager | None = DatabaseManager(config.database)
@@ -160,10 +186,38 @@ class SyncRunner:
             self._wa_evolution,
             self._wa_alert,
         )
+        self._uptime_store: UptimeStateStore = UptimeStateStore(resolve_uptime_db_path(config))
+        self._uptime_store.sync_system_targets(config)
+        self._analytics: LogAnalyticsService = LogAnalyticsService(config.analytics)
+
+    @staticmethod
+    def _resolve_state_db_path(config: AppConfig) -> str:
+        return config.satusehat.state_db_path.strip() or (
+            "/app/data/satusehat_state.db" if Path("/app/data").is_dir() else ""
+        )
+
+    def _ensure_thread(
+        self,
+        attr: str,
+        target: Callable[[], None],
+        name: str,
+        wake_event: threading.Event | None = None,
+    ) -> None:
+        current: threading.Thread | None = getattr(self, attr)
+        if current is None or not current.is_alive():
+            if wake_event is not None:
+                wake_event.clear()
+            thread = threading.Thread(target=target, name=name, daemon=True)
+            setattr(self, attr, thread)
+            thread.start()
 
     def _has_satusehat_credentials(self) -> bool:
         ss = self._config.satusehat
         return bool(ss.organization_id.strip() and ss.client_id.strip() and ss.client_secret.strip())
+
+    def _has_orthanc_enabled(self) -> bool:
+        oc = self._config.orthanc
+        return bool(oc.enabled and oc.url.strip())
 
     @property
     def config(self) -> AppConfig:
@@ -173,7 +227,13 @@ class SyncRunner:
     def apply_runtime_config(self, new_config: AppConfig) -> None:
         """Apply updated non-secret runtime configuration and start newly enabled workers."""
         old_to_close: list[Any] = []
-        with self._lock, self._ss_lock:
+        old_uptime_thread: threading.Thread | None = None
+        should_start_uptime = False
+        # Acquire only _lock so saving config returns immediately even while a long
+        # Satu Sehat or DICOM cycle holds _ss_lock / _dicom_lock. Engine swaps are
+        # already gated by _is_satusehat_syncing / _is_dicom_syncing under _lock.
+        with self._lock:
+            prev_bot_enabled = self._config.telegram.bot_enabled
             self._config = new_config
             new_maxlen = max(1, int(new_config.ui.max_log_lines))
             if self._logs.maxlen != new_maxlen:
@@ -200,9 +260,7 @@ class SyncRunner:
                 old_to_close.extend([self._ss_client, self._orthanc_client, self._ss_engine])
                 self._ss_client = SatuSehatClient(new_config.satusehat)
                 self._orthanc_client = OrthancClient(new_config.orthanc)
-                state_db_path = new_config.satusehat.state_db_path.strip() or (
-                    "/app/data/satusehat_state.db" if Path("/app/data").is_dir() else ""
-                )
+                state_db_path = self._resolve_state_db_path(new_config)
                 self._ss_engine = SatuSehatSyncEngine(
                     self._ss_repo,
                     self._ss_client,
@@ -213,6 +271,19 @@ class SyncRunner:
                     state_db_path=state_db_path or None,
                     allergy_mapping_path=new_config.satusehat.allergy_mapping_path.strip() or None,
                     orthanc_client=self._orthanc_client,
+                )
+
+            if not self._is_dicom_syncing and self._dicom_repo is not None:
+                old_to_close.extend([self._dicom_orthanc_client, self._dicom_engine])
+                self._dicom_orthanc_client = OrthancClient(new_config.orthanc)
+                state_db_path = self._resolve_state_db_path(new_config)
+                self._dicom_engine = SatuSehatSyncEngine(
+                    self._dicom_repo,
+                    self._ss_client,
+                    organization_id=new_config.satusehat.organization_id,
+                    max_workers=1,
+                    state_db_path=state_db_path or None,
+                    orthanc_client=self._dicom_orthanc_client,
                 )
 
             old_to_close.extend([self._wa_evolution, self._wa_alert])
@@ -228,26 +299,44 @@ class SyncRunner:
 
             main_alive = self._thread is not None and self._thread.is_alive()
             if main_alive and new_config.satusehat.enabled and self._has_satusehat_credentials():
-                if self._ss_thread is None or not self._ss_thread.is_alive():
-                    self._ss_wake_event.clear()
-                    self._ss_thread = threading.Thread(
-                        target=self._run_satusehat_loop,
-                        name="satusehat-sync-runner",
-                        daemon=True,
-                    )
-                    self._ss_thread.start()
+                self._ensure_thread("_ss_thread", self._run_satusehat_loop, "satusehat-sync-runner", self._ss_wake_event)
+
+            if main_alive and self._has_orthanc_enabled():
+                self._ensure_thread("_dicom_thread", self._run_dicom_loop, "dicom-router-runner", self._dicom_wake_event)
 
             if main_alive and new_config.evolution.enabled:
-                if self._wa_thread is None or not self._wa_thread.is_alive():
-                    self._wa_wake_event.clear()
-                    self._wa_thread = threading.Thread(
-                        target=self._run_wa_loop,
-                        name="wa-report-runner",
-                        daemon=True,
-                    )
-                    self._wa_thread.start()
+                self._ensure_thread("_wa_thread", self._run_wa_loop, "wa-report-runner", self._wa_wake_event)
+
+            self._uptime_store.sync_system_targets(new_config)
+            uptime_alive = self._uptime_thread is not None and self._uptime_thread.is_alive()
+            if uptime_alive and (
+                prev_bot_enabled != new_config.telegram.bot_enabled
+                or not self._should_run_uptime_bot(new_config)
+            ):
+                if self._uptime_loop is not None and self._uptime_stop_async is not None:
+                    with suppress(Exception):
+                        self._uptime_loop.call_soon_threadsafe(self._uptime_stop_async.set)
+                old_uptime_thread = self._uptime_thread
+                self._uptime_thread = None
+
+            if main_alive and self._should_run_uptime_bot(new_config):
+                if self._uptime_thread is None or not self._uptime_thread.is_alive():
+                    should_start_uptime = True
 
             self._bump_state_locked()
+
+        if old_uptime_thread is not None:
+            old_uptime_thread.join(timeout=2.0)
+
+        if should_start_uptime:
+            with self._lock:
+                if self._uptime_thread is None or not self._uptime_thread.is_alive():
+                    self._uptime_thread = threading.Thread(
+                        target=self._run_uptime_bot_loop,
+                        name="uptime-bot-runner",
+                        daemon=True,
+                    )
+                    self._uptime_thread.start()
 
         for old_obj in old_to_close:
             if old_obj is not None:
@@ -296,6 +385,14 @@ class SyncRunner:
                         self._sync_notes[key] = note
 
             self._bump_state_locked()
+        self._analytics.enqueue(
+            timestamp=event.timestamp,
+            service=cat or "worker",
+            level=lvl,
+            message=event.message,
+            task_id=event.task_id,
+            entity_id=(event.kodebooking or event.no_rawat),
+        )
 
     def clear_logs(self) -> None:
         """Clear stored in-memory log lines."""
@@ -568,6 +665,7 @@ class SyncRunner:
                     t2,
                     fast_only=fast_only,
                     no_rawat=no_rawat,
+                    include_dicom_router=bool(no_rawat),
                     on_event=self.record_sync_event,
                 )
                 with self._lock:
@@ -701,39 +799,21 @@ class SyncRunner:
     def start(self) -> None:
         """Start background scheduler threads (MJKN/Aplicares + isolated Satu Sehat if enabled)."""
         with self._lock:
-            if self._thread is None or not self._thread.is_alive():
-                self._stop_requested = False
-                self._wake_event.clear()
-                self._thread = threading.Thread(
-                    target=self._run_loop,
-                    name="mobilejkn-sync-runner",
-                    daemon=True,
-                )
-                self._thread.start()
+            self._stop_requested = False
+            self._ensure_thread("_thread", self._run_loop, "mobilejkn-sync-runner", self._wake_event)
 
-            if self._config.satusehat.enabled and self._has_satusehat_credentials() and (
-                self._ss_thread is None or not self._ss_thread.is_alive()
-            ):
-                self._stop_requested = False
-                self._ss_wake_event.clear()
-                self._ss_thread = threading.Thread(
-                    target=self._run_satusehat_loop,
-                    name="satusehat-sync-runner",
-                    daemon=True,
-                )
-                self._ss_thread.start()
+            if self._config.satusehat.enabled and self._has_satusehat_credentials():
+                self._ensure_thread("_ss_thread", self._run_satusehat_loop, "satusehat-sync-runner", self._ss_wake_event)
 
-            if self._config.evolution.enabled and (
-                self._wa_thread is None or not self._wa_thread.is_alive()
-            ):
-                self._stop_requested = False
-                self._wa_wake_event.clear()
-                self._wa_thread = threading.Thread(
-                    target=self._run_wa_loop,
-                    name="wa-report-runner",
-                    daemon=True,
-                )
-                self._wa_thread.start()
+            if self._has_orthanc_enabled():
+                self._ensure_thread("_dicom_thread", self._run_dicom_loop, "dicom-router-runner", self._dicom_wake_event)
+
+            if self._config.evolution.enabled:
+                self._ensure_thread("_wa_thread", self._run_wa_loop, "wa-report-runner", self._wa_wake_event)
+
+            if self._should_run_uptime_bot(self._config):
+                self._ensure_thread("_uptime_thread", self._run_uptime_bot_loop, "uptime-bot-runner")
+            self._analytics.start()
 
     def stop(self, timeout_seconds: float = 10.0) -> bool:
         """Request graceful stop and wait up to ``timeout_seconds`` for threads to exit."""
@@ -741,14 +821,22 @@ class SyncRunner:
             self._stop_requested = True
             thread = self._thread
             ss_thread = self._ss_thread
+            dicom_thread = self._dicom_thread
             wa_thread = self._wa_thread
+            uptime_thread = self._uptime_thread
+            uptime_loop = self._uptime_loop
+            uptime_stop_async = self._uptime_stop_async
             self._bump_state_locked()
         self._wake_event.set()
         self._ss_wake_event.set()
+        self._dicom_wake_event.set()
         self._wa_wake_event.set()
+        if uptime_loop is not None and uptime_stop_async is not None:
+            with suppress(Exception):
+                uptime_loop.call_soon_threadsafe(uptime_stop_async.set)
 
         alive = False
-        for th in (thread, ss_thread, wa_thread):
+        for th in (thread, ss_thread, dicom_thread, wa_thread, uptime_thread):
             if th is not None and th.is_alive():
                 th.join(timeout=max(0.0, timeout_seconds))
                 if th.is_alive():
@@ -760,7 +848,9 @@ class SyncRunner:
                 self._status = "Nonaktif"
                 self._thread = None
                 self._ss_thread = None
+                self._dicom_thread = None
                 self._wa_thread = None
+                self._uptime_thread = None
                 self._bump_state_locked()
         return not alive
 
@@ -782,6 +872,9 @@ class SyncRunner:
             ss_client = self._ss_client
             orthanc_client = self._orthanc_client
             ss_engine = self._ss_engine
+            dicom_db = self._dicom_db
+            dicom_orthanc_client = self._dicom_orthanc_client
+            dicom_engine = self._dicom_engine
             wa_db = self._wa_db
             wa_evolution = self._wa_evolution
             wa_alert = self._wa_alert
@@ -797,6 +890,10 @@ class SyncRunner:
             self._ss_client = None
             self._orthanc_client = None
             self._ss_engine = None
+            self._dicom_db = None
+            self._dicom_repo = None
+            self._dicom_orthanc_client = None
+            self._dicom_engine = None
             self._wa_db = None
             self._wa_engine = None
         for obj in (
@@ -807,31 +904,53 @@ class SyncRunner:
             ss_client,
             orthanc_client,
             ss_engine,
+            dicom_db,
+            dicom_orthanc_client,
+            dicom_engine,
             wa_db,
             wa_evolution,
             wa_alert,
+            self._wa_state,
+            self._uptime_store,
+            self._analytics,
         ):
             if obj is not None:
                 with suppress(Exception):
                     obj.close()
 
+    def _cached_summary_dict(
+        self,
+        key: str,
+        summary: Any,
+        *,
+        exclude: frozenset[str] = frozenset(),
+    ) -> dict[str, Any] | None:
+        if summary is None:
+            self._summary_cache.pop(key, None)
+            return None
+        cached = self._summary_cache.get(key)
+        if cached is not None and cached[0] is summary:
+            return cached[1]
+        if exclude:
+            serialized = {
+                k: v for k, v in summary.__dict__.items() if k not in exclude
+            }
+            serialized = {
+                k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v)
+                for k, v in serialized.items()
+            }
+        else:
+            serialized = asdict(summary)
+        self._summary_cache[key] = (summary, serialized)
+        return serialized
+
     def get_snapshot(self) -> dict[str, Any]:
         """Return a thread-safe status snapshot for REST and SSE responses."""
         with self._lock:
-            summary_dict = asdict(self._last_summary) if self._last_summary is not None else None
-            aplicares_dict = (
-                asdict(self._last_aplicares_summary)
-                if self._last_aplicares_summary is not None
-                else None
-            )
-            satusehat_dict = (
-                {
-                    k: v
-                    for k, v in asdict(self._last_satusehat_summary).items()
-                    if k != "traces"
-                }
-                if self._last_satusehat_summary is not None
-                else None
+            summary_dict = self._cached_summary_dict("main", self._last_summary)
+            aplicares_dict = self._cached_summary_dict("aplicares", self._last_aplicares_summary)
+            satusehat_dict = self._cached_summary_dict(
+                "satusehat", self._last_satusehat_summary, exclude=frozenset({"traces"})
             )
             return {
                 "status": self._status,
@@ -874,15 +993,40 @@ class SyncRunner:
                 "state_seq": self._state_seq,
                 "log_seq": self._log_seq,
                 "log_count": len(self._logs) + len(self._ss_logs),
+                "version": "0.2.0",
+                "worker_running": bool(self._thread is not None and self._thread.is_alive()),
+                "aplicares_running": bool(
+                    self._thread is not None
+                    and self._thread.is_alive()
+                    and self._config.aplicares.enabled
+                ),
+                "satusehat_running": bool(
+                    self._ss_thread is not None and self._ss_thread.is_alive()
+                ),
+                "orthanc_running": self._config.orthanc.enabled,
+                "mwl_running": self._config.mwl.enabled,
+                "wa_running": bool(self._wa_thread is not None and self._wa_thread.is_alive()),
+                "uptime_running": bool(
+                    self._uptime_thread is not None and self._uptime_thread.is_alive()
+                ),
+                "uptime_enabled": self._config.uptime.enabled,
+                "telegram_bot_enabled": self._config.telegram.bot_enabled,
             }
 
     def get_logs(self, *, after_seq: int = 0) -> list[dict[str, Any]]:
         """Return buffered log entries with ``seq > after_seq``."""
         with self._lock:
-            merged = sorted((*self._logs, *self._ss_logs), key=lambda item: item["seq"])
             if after_seq <= 0:
-                return merged
-            return [item for item in merged if item["seq"] > after_seq]
+                return sorted((*self._logs, *self._ss_logs), key=lambda item: item["seq"])
+            tail: list[dict[str, Any]] = []
+            for buf in (self._logs, self._ss_logs):
+                for item in reversed(buf):
+                    if item["seq"] <= after_seq:
+                        break
+                    tail.append(item)
+            if len(tail) > 1:
+                tail.sort(key=lambda item: item["seq"])
+            return tail
 
     def _wait_next_tick(self, wake_event: threading.Event, now: datetime) -> bool:
         """Sleep until next whole second or wakeup; return True when stop is requested."""
@@ -1041,6 +1185,66 @@ class SyncRunner:
             if self._wait_next_tick(self._ss_wake_event, now):
                 break
 
+    def run_dicom_router_cycle(
+        self,
+        *,
+        tanggal1: date | None = None,
+        tanggal2: date | None = None,
+    ) -> SatuSehatSyncSummary | None:
+        """Execute one isolated Orthanc -> DICOM Router cycle if not already running."""
+        with self._dicom_lock:
+            with self._lock:
+                if self._is_dicom_syncing:
+                    return None
+                self._is_dicom_syncing = True
+                engine = self._dicom_engine
+                t1 = tanggal1 or self._tanggal1
+                t2 = tanggal2 or self._tanggal2
+            try:
+                if engine is None:
+                    return None
+                return engine.run_dicom_router_cycle(
+                    t1,
+                    t2,
+                    on_event=self.record_sync_event,
+                )
+            except Exception as exc:
+                self.record_sync_event(
+                    SyncEvent(
+                        level="error",
+                        message=f"Gagal menjalankan siklus DICOM Router: {exc}",
+                        timestamp=self._now_provider(),
+                        category="orthanc",
+                    )
+                )
+                return None
+            finally:
+                with self._lock:
+                    self._is_dicom_syncing = False
+
+    def _run_dicom_loop(self) -> None:
+        while True:
+            with self._lock:
+                if self._stop_requested or not self._has_orthanc_enabled():
+                    break
+                paused = self._paused
+                sync_cfg = self._config.sync
+                ss_cfg = self._config.satusehat
+
+            now = self._now_provider()
+            dicom_cfg = SyncConfig(
+                interval_minutes=max(1, int(ss_cfg.fast_interval_minutes)),
+                trigger_second=sync_cfg.trigger_second,
+                daily_reset_time=sync_cfg.daily_reset_time,
+            )
+            tick_sec = now.replace(microsecond=0)
+            if not paused and should_trigger_sync(now, dicom_cfg) and self._last_dicom_tick != tick_sec:
+                self._last_dicom_tick = tick_sec
+                self.run_dicom_router_cycle()
+
+            if self._wait_next_tick(self._dicom_wake_event, now):
+                break
+
     @property
     def wa_state(self) -> WaStateStore:
         with self._lock:
@@ -1107,3 +1311,117 @@ class SyncRunner:
 
             self._wa_wake_event.wait(timeout=15.0)
             self._wa_wake_event.clear()
+
+    @staticmethod
+    def _should_run_uptime_bot(cfg: AppConfig) -> bool:
+        return bool(cfg.uptime.enabled or (cfg.telegram.bot_enabled and cfg.telegram.bot_token.strip()))
+
+    @property
+    def uptime_store(self) -> UptimeStateStore:
+        return self._uptime_store
+
+    @property
+    def analytics(self) -> LogAnalyticsService:
+        return self._analytics
+
+    @property
+    def db(self) -> DatabaseManager | None:
+        with self._lock:
+            return self._wa_db or self._db
+
+    def _record_uptime_event(self, level: str, message: str) -> None:
+        self.record_sync_event(
+            SyncEvent(
+                level=level.lower(),
+                message=message,
+                timestamp=self._now_provider(),
+                category="uptime",
+            )
+        )
+
+    def _handle_uptime_transition(self, transition: dict[str, Any]) -> None:
+        event = transition.get("event")
+        name = transition.get("target_name", transition.get("target_id", "-"))
+        if event == "DOWN":
+            err = transition.get("error", "Unreachable")
+            self._record_uptime_event("error", f"Uptime DOWN: {name} ({err})")
+            if self.config.telegram.enabled and self.config.telegram.bot_token.strip() and self.config.telegram.chat_id.strip():
+                with suppress(Exception):
+                    self.wa_alert.send_alert(
+                        f"🔴 SERVICE DOWN: {name}",
+                        f"Target gagal dijangkau ({transition.get('failures', 1)}x).\nError: {err}",
+                    )
+        elif event == "RECOVERED":
+            dur = transition.get("duration_seconds", 0)
+            self._record_uptime_event("success", f"Uptime RECOVERED: {name} (downtime {dur}s)")
+            if self.config.telegram.enabled and self.config.telegram.bot_token.strip() and self.config.telegram.chat_id.strip():
+                with suppress(Exception):
+                    self.wa_alert.send_alert(
+                        f"🟢 SERVICE RECOVERED: {name}",
+                        f"Layanan kembali normal setelah downtime {dur} detik.",
+                    )
+
+    async def run_uptime_check_now(self) -> dict[str, Any]:
+        """Execute an immediate probe cycle across all enabled uptime targets."""
+        transitions = await run_probe_cycle(
+            self._uptime_store,
+            on_transition=self._handle_uptime_transition,
+        )
+        return {
+            "transitions": transitions,
+            "snapshot": self._uptime_store.get_status_snapshot(),
+        }
+
+    def _run_uptime_bot_loop(self) -> None:
+        async def _main() -> None:
+            stop_async = asyncio.Event()
+            with self._lock:
+                self._uptime_loop = asyncio.get_running_loop()
+                self._uptime_stop_async = stop_async
+
+            async def _probe_loop() -> None:
+                last_prune = 0.0
+                connector = aiohttp.TCPConnector(limit=10)
+                async with aiohttp.ClientSession(connector=connector) as session:
+                    while not stop_async.is_set():
+                        cfg = self.config
+                        if cfg.uptime.enabled and not self._paused:
+                            try:
+                                await run_probe_cycle(
+                                    self._uptime_store,
+                                    session=session,
+                                    on_transition=self._handle_uptime_transition,
+                                    due_only=True,
+                                )
+                            except Exception as exc:
+                                self._record_uptime_event("error", f"Uptime prober error: {exc}")
+                            now_m = asyncio.get_running_loop().time()
+                            if now_m - last_prune >= 3600.0:
+                                last_prune = now_m
+                                with suppress(Exception):
+                                    self._uptime_store.prune_old_incidents(cfg.uptime.retention_days)
+                        try:
+                            await asyncio.wait_for(stop_async.wait(), timeout=10.0)
+                            break
+                        except asyncio.TimeoutError:
+                            continue
+
+            tasks: list[asyncio.Task[Any]] = [asyncio.create_task(_probe_loop())]
+            cfg = self.config
+            if cfg.telegram.bot_enabled and cfg.telegram.bot_token.strip():
+                tasks.append(asyncio.create_task(run_telegram_bot_loop(self, stop_async)))
+
+            try:
+                await stop_async.wait()
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                with self._lock:
+                    self._uptime_loop = None
+                    self._uptime_stop_async = None
+
+        try:
+            asyncio.run(_main())
+        except Exception as exc:
+            self._record_uptime_event("error", f"Uptime/Bot worker exited: {exc}")
