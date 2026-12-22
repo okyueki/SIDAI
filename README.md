@@ -1,69 +1,150 @@
-# Docker Service Pembantu Service SIMRS Khanza
+# SIDAI — Siti Fatimah Dashboard IT
 
-Layanan sinkronisasi otomatis **Antrean RS BPJS Kesehatan v2** dan **Pengiriman Service Satu Sehat** untuk membantu service yang sudah ada — **tidak menggantikan** service **SIMKES Khanza**. Berbasis Python & Docker, dilengkapi dashboard web FastAPI + Server-Sent Events (SSE) pada port `5105`.
+Pusat kendali operasional, integrasi bridging, dan monitoring layanan **Departemen IT Rumah Sakit** (berbasis **Khanza HMS**) dalam satu container Docker yang ringan.
 
----
-
-## Layanan yang Didukung
-
-1. **BPJS Antrean RS (Mobile JKN v2)**
-   - Sinkronisasi otomatis (default tiap 5 menit): Antrean Batal + Task `99`, Check-in Mobile JKN (Task `1–7`), dan pasien Onsite/Non-JKN (`/antrean/add` & `/antrean/farmasi/add`).
-   - Rekonsiliasi `/antrean/getlisttask` anti-duplikasi dan fitur **Kirim Manual Task**.
-2. **BPJS Aplicares** *(opsional)*
-   - Hitung bed kosong real-time dari database Khanza, kroscek vs server BPJS, dan CRUD ruangan.
-3. **Kemenkes SATUSEHAT (FHIR R4)**
-   - Berjalan di worker terpisah dengan *rate limiter*, *cooldown* & *circuit breaker* `HTTP 429`:
-     - **Fast sync (4 menit)**: `Encounter` Radiologi, `ServiceRequest` Radiologi, dan forwarding Orthanc DICOM Router bila diaktifkan.
-     - **Batch lengkap (4 jam + startup)**: `Encounter`, `Condition`, `Procedure`, `Observation` TTV, `Immunization`, Farmasi (`Medication`, `MedicationRequest`, `MedicationDispense`, `MedicationStatement`, `QuestionnaireResponse` telaah resep), `ClinicalImpression`, `CarePlan`, `Composition` Diet/Gizi, `AllergyIntolerance` (butuh `data/alergisatusehat.iyem`), serta pipeline Lab PK/MB & Radiologi.
-4. **Orthanc DICOM Router** *(opsional, masih dalam tahap pengembangan)*
-   - Forwarding *study* radiologi dari server Orthanc lokal RS ke modality `DICOMROUTER` pada fast sync, batch lengkap, dan sync manual (`enabled: false` secara default; aktifkan konfigurasi Orthanc dan isi URL-nya untuk memakai fitur ini).
-   - Study yang berhasil dikirim dicatat di tabel `dicom_router_sent` pada SQLite `satusehat_state.db` berdasarkan modality + `StudyInstanceUID` (fallback ID study Orthanc), sehingga tidak dikirim ulang pada siklus berikutnya atau setelah restart selama volume `/app/data` tetap persisten. Study yang gagal tidak dicatat dan akan dicoba lagi pada siklus berikutnya.
-   - Batasan transisi: study yang sudah pernah terkirim sebelum fitur anti-duplikasi ini aktif belum tercatat, jadi study tersebut dapat terkirim satu kali lagi lalu tercatat untuk siklus selanjutnya.
+Antarmuka bergaya **Dark NOC Command Center** lengkap dengan live status dots, navigasi cepat **`Ctrl+K`**, grafik real-time, deteksi anomali streaming (**`drain3` + `river`**), serta isolasi worker multi-thread agar pengiriman **BPJS**, **Satu Sehat**, **DICOM Router**, **Laporan WA**, dan **Uptime Monitor** tidak saling memblokir.
 
 ---
 
-## Cara Instal & Menjalankan (Docker Compose)
+## Tampilan Aplikasi
 
-> **Prasyarat:** Docker Engine + Docker Compose v2 sudah terpasang.
+### Beranda — Ringkasan Operasional IT
+![SIDAI Beranda](docs/screenshots/beranda.jpg)
 
-1. Clone repository & siapkan file konfigurasi **sebelum** menjalankan Docker:
-   ```bash
-   git clone <url-repo-anda>
-   cd Service_SIMRS_MJKN-Docker
-   mkdir -p data
-   cp config.example.json config.json
-   cp .env.example .env   # opsional, untuk simpan secret/password di production
-   ```
-   *(PowerShell Windows: ganti `cp` dengan `Copy-Item` dan `mkdir -p` dengan `mkdir`.)*
-2. **Khusus Linux** *(container berjalan sebagai UID `1001`)*: pastikan folder `data/` bisa ditulis container:
-   ```bash
-   sudo chown -R 1001:1001 data
-   ```
-3. Isi konfigurasi DB Khanza, BPJS, SATUSEHAT, dan Orthanc (bila dipakai) di `config.json` / `.env`.
-   *(Jika MySQL berada di host Linux yang sama, gunakan IP LAN/host server pada `database.host`, bukan `localhost`.)*
-4. Build dan jalankan container:
-   ```bash
-   docker compose up -d --build
-   ```
-5. Cek status & log:
-   ```bash
-   curl http://localhost:5105/health
-   docker compose logs -f
-   ```
-   Lalu buka `http://localhost:5105` (atau `http://IP_SERVER:5105`) di browser. Untuk menghentikan: `docker compose down`.
+### Integrasi Satu Sehat FHIR R4 — Live Log Pengiriman
+![SIDAI Satu Sehat](docs/screenshots/satusehat.png)
 
 ---
 
-## Konfigurasi & Keamanan Singkat
+## Fitur Utama
 
-- **Prioritas konfigurasi**: default di `config.py` → `config.json` → environment variable `MJKN_*` (`.env`).
-- **Template lengkap**: lihat [config.example.json](config.example.json) dan [.env.example](.env.example).
-- **Volume `/app/data`**: simpan `satusehat_state.db` (termasuk catatan anti-duplikasi DICOM Router) dan `alergisatusehat.iyem` di `./data/` agar persisten saat container di-rebuild/restart.
-- **Produksi**: set `verify_ssl: true`, gunakan endpoint PROD BPJS & SATUSEHAT, dan jangan ekspos port `5105` ke internet publik tanpa reverse proxy + autentikasi.
+### Overview
+- **Beranda:** Beacon status global (`ALL HEALTHY` / `WARNING` / `CRITICAL`), SLA layanan 24 jam, KPI tinted semantik, grafik area 24 jam, kartu anomali, dan *quick actions* (`Sync BPJS`, `Cek Uptime`, `Backup DB`, `Laporan WA`).
+- **Task ID MJKN:** Monitoring sinkronisasi antrean & Task ID BPJS Antrean RS v2 secara real-time dengan filter log interaktif.
+- **Data Antrean:** Kroscek antrean Check-in, Onsite, Batal, serta status pengiriman Task ID 1–7 & 99.
+- **Analisa Log:**
+  - *Template Mining* otomatis dengan **`drain3`** + rekomendasi perbaikan per pola error.
+  - Deteksi anomali streaming dengan **`river.anomaly.HalfSpaceTrees`** & guardrail **Robust Z-score** per jam.
+  - Heatmap jam sibuk gangguan (`00–23`), pola hari (`Sen–Min`), dan kesehatan per layanan.
+  - **Analisa Layanan (on-demand dari Khanza):** deteksi anomali layanan tidak tertib (Task ID tidak berurutan), **deteksi kedatangan dokter per poli spesialis** (Task ID 4 vs jadwal), dan **deteksi adopsi pasien Mobile JKN vs Onsite**.
+
+### Integrasi
+- **Server BPJS:** Cek status & jadwal dokter HFIS terhadap jadwal Khanza.
+- **Aplicares Bed:** Kroscek & sinkronisasi ketersediaan tempat tidur RS ke BPJS Aplicares.
+- **Satu Sehat:** Sinkronisasi FHIR R4 (`Encounter`, `ServiceRequest`, `Observation`, dll.) dengan *fast sync*, *batch sync*, trace JSON, dan *live log*.
+
+### Radiologi & Data
+- **Modality Worklist (MWL):** Generator otomatis file `.wl` untuk modalitas radiologi.
+- **Orthanc & DICOM Router:** Forward study radiologi ke `DICOMROUTER` di **thread terisolasi** agar tidak menghambat Satu Sehat.
+- **DB Sync & Backup:** Perbandingan skema/data & backup SQL terkontrol.
+
+### Sistem
+- **Uptime & Bot IT:** UI monitoring ala Uptime Kuma (HTTP/TCP probe async, *heartbeat capsules*, timeline insiden) + Bot Telegram Departemen IT (`/uptime`, `/status`, `/cekwa`, `/pasien`, `/bor`, `/igd`).
+- **Laporan WA:** Penjadwalan laporan harian otomatis (Rawat Jalan, Rawat Inap/BOR, IGD) via Evolution API.
+- **Diagnostik & Config:** Edit pengaturan layanan non-rahasia langsung dari UI & simpan instan (secret tetap aman di `config.json` / `.env`).
+- **Command Palette (`Ctrl+K`):** Berpindah ke semua 13 halaman dan jalankan aksi cepat dalam **0 ms**.
 
 ---
 
-## Referensi Lanjutan
+## Arsitektur Worker Terisolasi
 
-- [Arsitektur & Detail Teknis (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)
-- [Referensi Endpoint REST & SSE (`docs/API_REFERENCE.md`)](docs/API_REFERENCE.md)
+| Jalur | Worker | Koneksi / State |
+|---|---|---|
+| BPJS MJKN, Aplicares, MWL | `mobilejkn-sync-runner` | MySQL `_db` |
+| Satu Sehat FHIR R4 | `satusehat-sync-runner` | MySQL `_ss_db` + `satusehat_state.db` |
+| Orthanc & DICOM Router | `dicom-router-runner` | MySQL `_dicom_db` + `satusehat_state.db` |
+| Laporan WA | `wa-report-runner` | MySQL `_wa_db` + `wa_report.db` (SQLite WAL) |
+| Uptime Monitor & Bot Telegram | `uptime-bot-runner` (`asyncio`) | `aiohttp` (`limit=10`) + `uptime.db` |
+| Log Analytics & Anomaly | `log-analytics-worker` | `queue.Queue` + `log_analytics.db` (`drain3` + `river`) |
+| Web Dashboard & API | `uvicorn` (FastAPI) | Port internal `5105` (host `5100`) |
+
+---
+
+## Instalasi Menggunakan Docker
+
+### 1. Prasyarat
+- Docker Engine + Docker Compose v2
+- Akses jaringan dari container ke MySQL Khanza (dan API BPJS / Satu Sehat / Orthanc / Evolution sesuai modul yang diaktifkan)
+
+### 2. Clone Repository
+```bash
+git clone https://github.com/okyueki/SIDAI.git
+cd SIDAI
+```
+
+### 3. Siapkan Konfigurasi
+```bash
+cp config.example.json config.json
+cp .env.example .env
+```
+*(Di PowerShell Windows: gunakan `Copy-Item config.example.json config.json` dan `Copy-Item .env.example .env`.)*
+
+Isi kredensial database Khanza dan integrasi yang digunakan di `config.json` atau `.env`. Pastikan folder persistent `data/` dan `worklists/` tersedia (akan dibuat otomatis jika belum ada).
+
+### 4. Build & Jalankan Container
+```bash
+docker compose up -d --build
+```
+
+### 5. Verifikasi
+- Cek status & health container:
+  ```bash
+  docker ps --filter name=khanza-mobilejkn
+  curl http://localhost:5100/health
+  ```
+- Buka dashboard di browser:
+  **`http://localhost:5100`** (atau `http://<ip-server>:5100`).
+
+---
+
+## Cara Update ke Versi Terbaru
+
+Data lokal (`./data/*.db`, `./worklists`, dan `./config.json`) dipasang lewat Docker **volume mount**, sehingga **aman dan tidak hilang** saat rebuild container.
+
+```bash
+cd SIDAI
+git pull origin main
+docker compose up -d --build
+```
+
+Setelah container selesai restart, lakukan **hard refresh** di browser (`Ctrl + Shift + R`) agar file CSS/JS terbaru langsung termuat.
+
+> **Tips jika mengganti remote dari nama repo lama:**
+> ```bash
+> git remote set-url origin https://github.com/okyueki/SIDAI.git
+> git remote -v
+> ```
+
+---
+
+## Monitoring & Troubleshooting Cepat
+
+```bash
+# Cek log aplikasi secara live
+docker logs -f khanza-mobilejkn --tail 100
+
+# Pantau penggunaan CPU & RAM container
+docker stats --no-stream khanza-mobilejkn
+
+# Pantau jumlah File Descriptor aktif (batas aman: ulimit 65535)
+docker exec khanza-mobilejkn sh -c "ls /proc/1/fd | wc -l"
+
+# Restart cepat tanpa rebuild
+docker compose restart
+```
+
+---
+
+## Menjalankan Pengujian Lokal
+
+```bash
+pytest -v
+```
+
+---
+
+## Catatan Keamanan
+
+- Jangan pernah meng-commit `config.json`, `.env`, atau folder `data/` ke repository publik.
+- Untuk modul Satu Sehat, pastikan user MySQL yang dipakai memiliki hak akses `INSERT` dan `UPDATE` pada tabel `satu_sehat_*` agar hasil pengiriman tersimpan lokal dan tidak dikirim ulang.
+- Gunakan `ulimits.nofile` (sudah dikonfigurasi `65535` di `compose.yaml`) untuk menjaga stabilitas koneksi konkuren.
