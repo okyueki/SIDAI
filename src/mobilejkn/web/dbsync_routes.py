@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 import pymysql
 
 from mobilejkn.config import DbSyncConfig
+from mobilejkn.web.auth_routes import audit_event
 from mobilejkn.dbsync import (
     DbSyncValidationError,
     SQLGuardError,
@@ -195,7 +196,7 @@ def dbsync_data_diff(body: DbDataDiffIn, cfg: EnabledCfg) -> dict[str, Any]:
 
 
 @dbsync_router.post("/backup")
-def dbsync_backup(body: DbBackupIn, cfg: EnabledCfg) -> StreamingResponse:
+def dbsync_backup(body: DbBackupIn, request: Request, cfg: EnabledCfg) -> StreamingResponse:
     include_data = (not body.structure_only) and body.include_data
     stream, _method, headers = _run_guarded(
         create_backup_stream,
@@ -204,13 +205,19 @@ def dbsync_backup(body: DbBackupIn, cfg: EnabledCfg) -> StreamingResponse:
         timeout_seconds=cfg.backup_timeout_seconds,
         allowed_hosts=parse_allowed_hosts(cfg.allowed_db_hosts),
     )
+    audit_event(
+        request,
+        "dbsync.backup",
+        target=f"{body.conn.host}/{body.conn.database}",
+        detail=f"include_data={include_data}",
+    )
     return StreamingResponse(stream, media_type="application/sql", headers=headers)
 
 
 @dbsync_router.post("/execute-one")
-def dbsync_execute_one(body: DbExecuteDdlIn, cfg: WritableCfg) -> dict[str, Any]:
+def dbsync_execute_one(body: DbExecuteDdlIn, request: Request, cfg: WritableCfg) -> dict[str, Any]:
     effective_safe_mode = True if cfg.safe_mode else body.safe_mode
-    return _run_guarded(
+    result = _run_guarded(
         execute_ddl_script,
         body.target.model_dump(),
         body.sql,
@@ -218,11 +225,18 @@ def dbsync_execute_one(body: DbExecuteDdlIn, cfg: WritableCfg) -> dict[str, Any]
         confirm_database=body.confirm_database,
         allowed_hosts=parse_allowed_hosts(cfg.allowed_db_hosts),
     )
+    audit_event(
+        request,
+        "dbsync.write",
+        target=f"{body.target.host}/{body.target.database}",
+        detail=f"execute-one (safe_mode={effective_safe_mode})",
+    )
+    return result
 
 
 @dbsync_router.post("/data-sync")
-def dbsync_data_sync(body: DbDataSyncIn, cfg: WritableCfg) -> dict[str, Any]:
-    return _run_guarded(
+def dbsync_data_sync(body: DbDataSyncIn, request: Request, cfg: WritableCfg) -> dict[str, Any]:
+    result = _run_guarded(
         run_data_sync,
         body.source.model_dump(),
         body.target.model_dump(),
@@ -232,3 +246,10 @@ def dbsync_data_sync(body: DbDataSyncIn, cfg: WritableCfg) -> dict[str, Any]:
         confirm_database=body.confirm_database,
         allowed_hosts=parse_allowed_hosts(cfg.allowed_db_hosts),
     )
+    audit_event(
+        request,
+        "dbsync.write",
+        target=f"{body.target.host}/{body.target.database}.{body.table}",
+        detail=f"data-sync (dry_run={body.dry_run}, max_rows={body.max_rows})",
+    )
+    return result

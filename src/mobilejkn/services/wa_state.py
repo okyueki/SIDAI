@@ -164,12 +164,16 @@ class WaStateStore:
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
         with self._lock:
+            failed = False
             try:
                 yield self._conn
-                self._conn.commit()
             except Exception:
+                failed = True
                 self._conn.rollback()
                 raise
+            finally:
+                if not failed:
+                    self._conn.commit()
 
     def close(self) -> None:
         """Close the persistent SQLite connection."""

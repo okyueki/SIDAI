@@ -7,6 +7,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from mobilejkn.web.auth_routes import audit_event
+
 uptime_router = APIRouter(prefix="/api/uptime", tags=["uptime"])
 
 
@@ -65,6 +67,7 @@ def create_uptime_target(payload: UptimeTargetCreate, request: Request) -> dict[
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    audit_event(request, "uptime.create", target=payload.name, detail=f"{payload.kind} {payload.target}")
     return {"target": created}
 
 
@@ -90,6 +93,7 @@ def update_uptime_target(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if updated is None:
         raise HTTPException(status_code=404, detail="Target tidak ditemukan.")
+    audit_event(request, "uptime.update", target=target_id, detail=f"Memperbarui target uptime {target_id}.")
     return {"target": updated}
 
 
@@ -102,6 +106,7 @@ def delete_uptime_target(target_id: str, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not deleted:
         raise HTTPException(status_code=404, detail="Target tidak ditemukan.")
+    audit_event(request, "uptime.delete", target=target_id, detail=f"Menghapus target uptime {target_id}.")
     return {"deleted": True, "id": target_id}
 
 
@@ -109,6 +114,7 @@ def delete_uptime_target(target_id: str, request: Request) -> dict[str, Any]:
 async def check_uptime_now(request: Request) -> dict[str, Any]:
     runner = _get_runner(request)
     result = await runner.run_uptime_check_now()
+    audit_event(request, "uptime.check_now", target="uptime", detail="Menjalankan pengecekan uptime manual.")
     return result
 
 

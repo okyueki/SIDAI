@@ -200,6 +200,33 @@ class AnalyticsConfig:
     stuck_retry_threshold: int = 3
 
 
+@dataclass
+class AuthConfig:
+    """Local session authentication, RBAC, and audit trail settings."""
+
+    enabled: bool = True
+    state_db_path: str = ""
+    session_ttl_hours: int = 24
+    session_idle_hours: int = 4
+    audit_retention_days: int = 180
+    rate_limit_max_attempts: int = 5
+    rate_limit_window_seconds: int = 60
+
+
+@dataclass
+class AgentConfig:
+    """Go Windows endpoint agent (sidai-service / rs-agent) receiver settings."""
+
+    enabled: bool = True
+    state_db_path: str = ""
+    enrollment_key: str = ""
+    admin_token: str = ""
+    metrics_retention_days: int = 7
+    offline_alert_minutes: int = 5
+    disk_alert_enabled: bool = False
+    disk_alert_percent: int = 90
+
+
 WaAlertConfig = TelegramConfig
 
 
@@ -218,6 +245,8 @@ class AppConfig:
     telegram: TelegramConfig = field(default_factory=TelegramConfig)
     uptime: UptimeConfig = field(default_factory=UptimeConfig)
     analytics: AnalyticsConfig = field(default_factory=AnalyticsConfig)
+    auth: AuthConfig = field(default_factory=AuthConfig)
+    agent: AgentConfig = field(default_factory=AgentConfig)
     sync: SyncConfig = field(default_factory=SyncConfig)
     ui: UiConfig = field(default_factory=UiConfig)
 
@@ -382,6 +411,8 @@ def load_config(path: Path) -> AppConfig:
         telegram=tg_cfg,
         uptime=_build_section(UptimeConfig, raw_data, "uptime"),
         analytics=_build_section(AnalyticsConfig, raw_data, "analytics"),
+        auth=_build_section(AuthConfig, raw_data, "auth"),
+        agent=_build_section(AgentConfig, raw_data, "agent"),
         sync=_build_section(SyncConfig, raw_data, "sync"),
         ui=_build_section(UiConfig, raw_data, "ui"),
     )
@@ -404,6 +435,8 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
     telegram = TelegramConfig(**asdict(config.telegram))
     uptime = UptimeConfig(**asdict(config.uptime))
     analytics = AnalyticsConfig(**asdict(config.analytics))
+    auth = AuthConfig(**asdict(config.auth))
+    agent = AgentConfig(**asdict(config.agent))
     sync = SyncConfig(**asdict(config.sync))
     ui = UiConfig(**asdict(config.ui))
 
@@ -493,6 +526,27 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
         ("MJKN_UPTIME_TIMEOUT_SECONDS", uptime, "default_timeout_seconds", int),
         ("MJKN_UPTIME_FAILURE_THRESHOLD", uptime, "default_failure_threshold", int),
         ("MJKN_UPTIME_RETENTION_DAYS", uptime, "retention_days", int),
+        ("MJKN_AUTH_ENABLED", auth, "enabled", bool),
+        ("MJKN_AUTH_DB_PATH", auth, "state_db_path", str),
+        ("MJKN_AUTH_SESSION_TTL_HOURS", auth, "session_ttl_hours", int),
+        ("MJKN_AUTH_SESSION_IDLE_HOURS", auth, "session_idle_hours", int),
+        ("MJKN_AUTH_AUDIT_RETENTION_DAYS", auth, "audit_retention_days", int),
+        ("MJKN_AGENT_ENABLED", agent, "enabled", bool),
+        ("MJKN_AGENT_DB_PATH", agent, "state_db_path", str),
+        ("MJKN_AGENT_ENROLLMENT_KEY", agent, "enrollment_key", str),
+        ("MJKN_AGENT_ADMIN_TOKEN", agent, "admin_token", str),
+        ("MJKN_AGENT_METRICS_RETENTION_DAYS", agent, "metrics_retention_days", int),
+        ("MJKN_AGENT_OFFLINE_ALERT_MINUTES", agent, "offline_alert_minutes", int),
+        ("MJKN_AGENT_DISK_ALERT_ENABLED", agent, "disk_alert_enabled", bool),
+        ("MJKN_AGENT_DISK_ALERT_PERCENT", agent, "disk_alert_percent", int),
+        ("SIDAI_AGENT_ENABLED", agent, "enabled", bool),
+        ("SIDAI_AGENT_DB_PATH", agent, "state_db_path", str),
+        ("SIDAI_AGENT_ENROLLMENT_KEY", agent, "enrollment_key", str),
+        ("SIDAI_AGENT_ADMIN_TOKEN", agent, "admin_token", str),
+        ("SIDAI_AGENT_METRICS_RETENTION_DAYS", agent, "metrics_retention_days", int),
+        ("SIDAI_AGENT_OFFLINE_ALERT_MINUTES", agent, "offline_alert_minutes", int),
+        ("SIDAI_AGENT_DISK_ALERT_ENABLED", agent, "disk_alert_enabled", bool),
+        ("SIDAI_AGENT_DISK_ALERT_PERCENT", agent, "disk_alert_percent", int),
         ("MJKN_SYNC_INTERVAL_MINUTES", sync, "interval_minutes", int),
         ("MJKN_SYNC_TRIGGER_SECOND", sync, "trigger_second", int),
         ("MJKN_SYNC_DAILY_RESET_TIME", sync, "daily_reset_time", str),
@@ -527,6 +581,8 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
             telegram=telegram,
             uptime=uptime,
             analytics=analytics,
+            auth=auth,
+            agent=agent,
             sync=sync,
             ui=ui,
         )
@@ -796,6 +852,21 @@ def sanitize_config_for_display(config: AppConfig) -> dict[str, Any]:
             "allowed_user_ids": config.telegram.allowed_user_ids,
         },
         "uptime": asdict(config.uptime),
+        "auth": {
+            "enabled": config.auth.enabled,
+            "session_ttl_hours": config.auth.session_ttl_hours,
+            "session_idle_hours": config.auth.session_idle_hours,
+            "audit_retention_days": config.auth.audit_retention_days,
+        },
+        "agent": {
+            "enabled": config.agent.enabled,
+            "has_enrollment_key": bool(config.agent.enrollment_key),
+            "has_admin_token": bool(config.agent.admin_token),
+            "metrics_retention_days": config.agent.metrics_retention_days,
+            "offline_alert_minutes": config.agent.offline_alert_minutes,
+            "disk_alert_enabled": config.agent.disk_alert_enabled,
+            "disk_alert_percent": config.agent.disk_alert_percent,
+        },
         "sync": asdict(config.sync),
         "ui": asdict(config.ui),
     }

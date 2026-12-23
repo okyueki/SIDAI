@@ -14,6 +14,7 @@ from mobilejkn.runner import SyncRunner
 from mobilejkn.services.wa_report_engine import WaReportEngine
 from mobilejkn.services.wa_scheduler import generate_random_send_time, parse_hhmm
 from mobilejkn.services.wa_template import SUPPORTED_PLACEHOLDERS
+from mobilejkn.web.auth_routes import audit_event
 from mobilejkn.whatsapp.evolution_client import EvolutionApiError
 
 wa_router = APIRouter(prefix="/api/wa-report", tags=["wa-report"])
@@ -153,7 +154,7 @@ def get_wa_settings(runner: RunnerDep) -> dict[str, Any]:
 
 
 @wa_router.put("/settings")
-def put_wa_settings(body: WaSettingsIn, runner: RunnerDep) -> dict[str, Any]:
+def put_wa_settings(body: WaSettingsIn, request: Request, runner: RunnerDep) -> dict[str, Any]:
     t_start = _validate_hhmm(body.window_start, "window_start")
     t_end = _validate_hhmm(body.window_end, "window_end")
     t_cutoff = _validate_hhmm(body.catchup_cutoff, "catchup_cutoff")
@@ -200,6 +201,12 @@ def put_wa_settings(body: WaSettingsIn, runner: RunnerDep) -> dict[str, Any]:
                 temp_db.close()
 
     runner.wake_wa_worker()
+    audit_event(
+        request,
+        "wareport.settings_update",
+        target="wa_report",
+        detail=f"enabled={saved.get('enabled')}, window={saved.get('window_start')}-{saved.get('window_end')}",
+    )
     return saved
 
 
@@ -212,8 +219,9 @@ def get_wa_templates(runner: RunnerDep) -> dict[str, Any]:
 
 
 @wa_router.put("/templates")
-def put_wa_templates(body: WaTemplatesIn, runner: RunnerDep) -> dict[str, Any]:
+def put_wa_templates(body: WaTemplatesIn, request: Request, runner: RunnerDep) -> dict[str, Any]:
     saved = runner.wa_state.save_templates([item.model_dump() for item in body.templates])
+    audit_event(request, "wareport.settings_update", target="wa_templates", detail=f"count={len(saved)}")
     return {"templates": saved}
 
 
@@ -244,16 +252,23 @@ def post_reroll_schedule(runner: RunnerDep) -> dict[str, Any]:
 
 
 @wa_router.post("/send-manual")
-def post_wa_send_manual(body: WaManualSendIn, runner: RunnerDep) -> dict[str, Any]:
+def post_wa_send_manual(body: WaManualSendIn, request: Request, runner: RunnerDep) -> dict[str, Any]:
     target_date = body.tanggal or datetime.now().date()
     target_override = _normalize_wa_target(body.target_override or "") or None
     engine, temp_db = _build_ad_hoc_engine(runner)
     try:
-        return engine.send_manual(
+        res = engine.send_manual(
             target_date,
             target_override=target_override,
             mark_daily_done=body.mark_daily_done,
         )
+        audit_event(
+            request,
+            "wareport.manual_send",
+            target=target_override or "default_group",
+            detail=f"tanggal={target_date.isoformat()}",
+        )
+        return res
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except EvolutionApiError as exc:
@@ -264,7 +279,7 @@ def post_wa_send_manual(body: WaManualSendIn, runner: RunnerDep) -> dict[str, An
 
 
 @wa_router.post("/test-alert")
-def post_wa_test_alert(runner: RunnerDep) -> dict[str, Any]:
+def post_wa_test_alert(request: Request, runner: RunnerDep) -> dict[str, Any]:
     if not runner.wa_alert.is_configured:
         raise HTTPException(status_code=400, detail="Telegram fallback alert belum dikonfigurasi/diaktifkan.")
     res = runner.wa_alert.send_alert(
@@ -273,6 +288,7 @@ def post_wa_test_alert(runner: RunnerDep) -> dict[str, Any]:
     )
     if not res.get("ok"):
         raise HTTPException(status_code=502, detail=str(res.get("error") or "Gagal mengirim alert Telegram."))
+    audit_event(request, "wareport.test_alert", target="telegram", detail="Test alert fallback IT.")
     return {"ok": True}
 
 

@@ -7,6 +7,8 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from mobilejkn.web.auth_routes import audit_event
+
 analytics_router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
 
@@ -84,6 +86,7 @@ def patch_template_status(
     )
     if not ok:
         raise HTTPException(status_code=404, detail="Template tidak ditemukan.")
+    audit_event(request, "analytics.feedback", target=template_id, detail=f"status={payload.status}")
     return {"updated": True, "template_id": template_id, "status": payload.status}
 
 
@@ -98,4 +101,5 @@ def patch_anomaly_status(
     )
     if not ok:
         raise HTTPException(status_code=404, detail="Anomali tidak ditemukan.")
+    audit_event(request, "analytics.feedback", target=f"anomaly:{anomaly_id}", detail=f"status={payload.status}")
     return {"updated": True, "anomaly_id": anomaly_id, "status": payload.status}

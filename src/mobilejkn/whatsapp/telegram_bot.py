@@ -309,7 +309,7 @@ async def run_telegram_bot_loop(runner: Any, stop_event: asyncio.Event) -> None:
                 raise exc
             backoff = 2.0
         except asyncio.CancelledError:
-            break
+            raise
         except Exception as exc:
             now_m = time.monotonic()
             if now_m - last_error_log >= 300.0:

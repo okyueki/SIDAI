@@ -162,7 +162,7 @@
 
     const isLight = document.documentElement.getAttribute("data-theme") === "light";
     const gridStroke = isLight ? "#e2e8f0" : "#1f2937";
-    const labelFill = isLight ? "#64748b" : "#64748b";
+    const labelFill = isLight ? "#475569" : "#8b95a7";
     const gridLines = [0, 0.25, 0.5, 0.75, 1]
       .map((f) => {
         const y = (padT + plotH - f * plotH).toFixed(1);
@@ -395,7 +395,7 @@
 
       const sla = totalSvc > 0 ? (((totalSvc - down) / totalSvc) * 100).toFixed(2).replace(".", ",") : okPct.replace(".", ",");
       setTxt("sidai-sla-val", `${sla}%`);
-      const slaNum = parseFloat(sla.replace(",", "."));
+      const slaNum = Number.parseFloat(sla.replace(",", "."));
       const slaSub = document.getElementById("sidai-sla-sub");
       if (slaSub) {
         slaSub.textContent = slaNum >= 99.5 ? "▲ di atas target" : "▼ di bawah target";

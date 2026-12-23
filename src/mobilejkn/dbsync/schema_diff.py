@@ -13,7 +13,7 @@ import pymysql
 from mobilejkn.dbsync.connector import DbSyncValidationError, clean_conn, connect, q
 from mobilejkn.dbsync.sqlguard import classify, unwrap_executable_comments
 
-_TS_FUNC = re.compile(r"^(current_timestamp|now|localtime|localtimestamp)(?:[ \t]*\([ \t]*(\d*)[ \t]*\))?$", re.I)
+_TS_FUNC = re.compile(r"^(?:current_timestamp|now|localtime|localtimestamp)(?:[ \t]{0,10}\([ \t]{0,10}(\d{0,4})[ \t]{0,10}\))?$", re.I)
 _INT_WIDTH = re.compile(r"\b(tinyint|smallint|mediumint|int|integer|bigint)\((\d+)\)", re.I)
 _NUMERIC_BASES = frozenset(
     {

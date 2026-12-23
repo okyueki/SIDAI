@@ -82,7 +82,7 @@ def _fallback_template(message: str) -> str:
 
 
 def _stable_template_id(service: str, pattern: str) -> str:
-    digest = hashlib.sha1(f"{service}|{pattern}".encode("utf-8", errors="ignore")).hexdigest()
+    digest = hashlib.sha256(f"{service}|{pattern}".encode("utf-8", errors="ignore")).hexdigest()
     return f"tpl_{digest[:12]}"
 
 

@@ -227,26 +227,27 @@ class UptimeStateStore:
         return self._row_to_target(row) if row is not None else None
 
     @staticmethod
-    def _row_to_target(row: sqlite3.Row) -> dict[str, Any]:
+    def _row_to_target(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+        data = dict(row)
         return {
-            "id": row["id"],
-            "name": row["name"],
-            "kind": row["kind"],
-            "target": row["target"],
-            "interval_seconds": int(row["interval_seconds"]),
-            "timeout_seconds": int(row["timeout_seconds"]),
-            "failure_threshold": int(row["failure_threshold"]),
-            "enabled": bool(row["enabled"]),
-            "is_system": bool(row["is_system"]),
-            "created_at": row["created_at"],
-            "updated_at": row["updated_at"],
-            "status": row["status"],
-            "consecutive_failures": int(row["consecutive_failures"]),
-            "last_checked_at": row["last_checked_at"],
-            "last_latency_ms": row["last_latency_ms"],
-            "last_error": row["last_error"],
-            "last_status_change_at": row["last_status_change_at"],
-            "down_since": row["down_since"],
+            "id": data["id"],
+            "name": data["name"],
+            "kind": data["kind"],
+            "target": data["target"],
+            "interval_seconds": int(data["interval_seconds"]),
+            "timeout_seconds": int(data["timeout_seconds"]),
+            "failure_threshold": int(data["failure_threshold"]),
+            "enabled": bool(data["enabled"]),
+            "is_system": bool(data["is_system"]),
+            "created_at": data["created_at"],
+            "updated_at": data["updated_at"],
+            "status": data["status"],
+            "consecutive_failures": int(data["consecutive_failures"]),
+            "last_checked_at": data["last_checked_at"],
+            "last_latency_ms": data["last_latency_ms"],
+            "last_error": data["last_error"],
+            "last_status_change_at": data["last_status_change_at"],
+            "down_since": data["down_since"],
         }
 
     def create_custom_target(

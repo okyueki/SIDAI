@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="id" data-type="software" data-radius="sharp">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Masuk — SIDAI</title>
+  <script>
+    try {
+      if (localStorage.getItem("sidai-theme") === "light") {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    } catch (_e) {}
+  </script>
+  <style>
+    :root {
+      --bg: #070b10;
+      --surface: #0f1620;
+      --surface-2: #141e2b;
+      --border: #1e2d3f;
+      --text: #e6eef8;
+      --muted: #8aa0b8;
+      --accent: #29b6f6;
+      --accent-2: #29e0d0;
+      --err-bg: rgba(255, 92, 92, 0.12);
+      --err-border: rgba(255, 92, 92, 0.45);
+      --err-text: #ff8a8a;
+      --ok-bg: rgba(16, 185, 129, 0.12);
+      --ok-border: rgba(16, 185, 129, 0.45);
+      --ok-text: #34d399;
+      --shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+    [data-theme="light"] {
+      --bg: #f3f6fb;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: #d8e1ec;
+      --text: #0f172a;
+      --muted: #52627a;
+      --accent: #0284c7;
+      --accent-2: #0d9488;
+      --err-bg: #fef2f2;
+      --err-border: #fecaca;
+      --err-text: #b91c1c;
+      --ok-bg: #ecfdf5;
+      --ok-border: #a7f3d0;
+      --ok-text: #047857;
+      --shadow: 0 18px 48px rgba(15, 23, 42, 0.1);
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(640px 320px at 50% -80px, rgba(41, 182, 246, 0.14), transparent 70%),
+        var(--bg);
+      color: var(--text);
+    }
+    body {
+      display: grid;
+      place-items: center;
+      padding: 24px 16px;
+    }
+    .auth-card {
+      width: min(410px, 100%);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 28px 26px 24px;
+      box-shadow: var(--shadow);
+    }
+    .auth-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 18px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 20px;
+      letter-spacing: 0.04em;
+      line-height: 1.1;
+    }
+    .brand p {
+      margin: 3px 0 0;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .theme-btn {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .theme-btn:hover { color: var(--text); border-color: var(--accent); }
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      padding: 4px;
+      margin-bottom: 16px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .mode-tab {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease;
+    }
+    .mode-tab.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    }
+    .subtitle {
+      margin: 0 0 16px;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .badge-setup {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent-2);
+      background: rgba(41, 224, 208, 0.1);
+      border: 1px solid rgba(41, 224, 208, 0.35);
+      padding: 4px 9px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .field label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .field input {
+      width: 100%;
+      padding: 10px 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 140ms ease;
+    }
+    .field input:focus { border-color: var(--accent); }
+    .msg-box {
+      display: none;
+      margin-bottom: 14px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+    .msg-box.show { display: block; }
+    .msg-box.error {
+      background: var(--err-bg);
+      border: 1px solid var(--err-border);
+      color: var(--err-text);
+    }
+    .msg-box.success {
+      background: var(--ok-bg);
+      border: 1px solid var(--ok-border);
+      color: var(--ok-text);
+    }
+    .submit-btn {
+      width: 100%;
+      margin-top: 4px;
+      padding: 11px 14px;
+      border: 0;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #051018;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 140ms ease, transform 100ms ease;
+    }
+    .submit-btn:hover { opacity: 0.94; }
+    .submit-btn:active { transform: scale(0.985); }
+    .submit-btn:disabled { opacity: 0.6; cursor: wait; }
+    .aux-row {
+      display: flex;
+      justify-content: flex-end;
+      margin: -6px 0 12px;
+    }
+    .link-btn {
+      border: 0;
+      background: none;
+      padding: 0;
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .link-btn:hover { text-decoration: underline; }
+    .foot {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    [data-theme="light"] .icon-sun { display: none; }
+    :root:not([data-theme="light"]) .icon-moon { display: none; }
+  </style>
+</head>
+<body>
+  <main class="auth-card" role="main">
+    <div class="auth-top">
+      <div class="brand">
+        <svg width="32" height="32" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="24" height="24" rx="6" fill="#131d28" stroke="#29b6f6" stroke-width="1.5"/>
+          <path d="M6.5 14H10.5L12.5 9L15.5 19L17.5 14H21.5" stroke="#29e0d0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div>
+          <h1>SIDAI</h1>
+          <p>Siti Fatimah Dashboard IT</p>
+        </div>
+      </div>
+      <button id="auth-theme-toggle" class="theme-btn" type="button" aria-label="Ganti tema">
+        <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+
+    <div id="setup-badge" class="badge-setup" hidden>Setup Pertama Kali &bull; Admin IT</div>
+
+    <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Pilih mode autentikasi" hidden>
+      <button id="tab-login" class="mode-tab active" type="button" role="tab" aria-selected="true">Masuk</button>
+      <button id="tab-register" class="mode-tab" type="button" role="tab" aria-selected="false">Daftar</button>
+    </div>
+
+    <p id="auth-subtitle" class="subtitle">Masuk dengan akun lokal SIDAI untuk memantau layanan IT RS Siti Fatimah.</p>
+
+    <div id="auth-msg" class="msg-box" role="alert"></div>
+
+    <form id="auth-form" autocomplete="on">
+      <div id="display-name-field" class="field" hidden>
+        <label for="auth-display-name">Nama Tampilan</label>
+        <input id="auth-display-name" name="display_name" type="text" placeholder="Nama lengkap / unit" maxlength="80">
+      </div>
+      <div class="field">
+        <label for="auth-username">Username</label>
+        <input id="auth-username" name="username" type="text" placeholder="admin_it" required minlength="3" maxlength="64" autocomplete="username">
+      </div>
+      <div id="password-field" class="field">
+        <label for="auth-password">Password</label>
+        <input id="auth-password" name="password" type="password" placeholder="Masukkan password" maxlength="128" autocomplete="current-password">
+      </div>
+      <div id="confirm-field" class="field" hidden>
+        <label for="auth-confirm">Ulangi Password</label>
+        <input id="auth-confirm" name="confirm" type="password" placeholder="Ulangi password" maxlength="128" autocomplete="new-password">
+      </div>
+      <div id="forgot-row" class="aux-row">
+        <button id="forgot-toggle-btn" class="link-btn" type="button">Lupa password?</button>
+      </div>
+      <div id="back-login-row" class="aux-row" hidden>
+        <button id="back-login-btn" class="link-btn" type="button">&larr; Kembali ke Masuk</button>
+      </div>
+      <button id="auth-submit" class="submit-btn" type="submit">Masuk ke SIDAI</button>
+    </form>
+
+    <div class="foot">
+      <span>RS Siti Fatimah</span>
+      <span>Session Audit Aktif</span>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const form = document.getElementById("auth-form");
+      const msgBox = document.getElementById("auth-msg");
+      const submitBtn = document.getElementById("auth-submit");
+      const setupBadge = document.getElementById("setup-badge");
+      const modeTabs = document.getElementById("mode-tabs");
+      const tabLogin = document.getElementById("tab-login");
+      const tabRegister = document.getElementById("tab-register");
+      const subtitle = document.getElementById("auth-subtitle");
+      const dispField = document.getElementById("display-name-field");
+      const pwField = document.getElementById("password-field");
+      const confirmField = document.getElementById("confirm-field");
+      const forgotRow = document.getElementById("forgot-row");
+      const backLoginRow = document.getElementById("back-login-row");
+      const pwInput = document.getElementById("auth-password");
+      let currentMode = "login"; // "setup" | "login" | "register" | "forgot"
+
+      document.getElementById("auth-theme-toggle").addEventListener("click", function () {
+        const isLight = document.documentElement.getAttribute("data-theme") === "light";
+        if (isLight) {
+          document.documentElement.removeAttribute("data-theme");
+          try { localStorage.setItem("sidai-theme", "dark"); } catch (_e) {}
+        } else {
+          document.documentElement.setAttribute("data-theme", "light");
+          try { localStorage.setItem("sidai-theme", "light"); } catch (_e) {}
+        }
+      });
+
+      function showMsg(text, kind) {
+        msgBox.textContent = text;
+        msgBox.className = "msg-box show " + (kind || "error");
+      }
+
+      function clearMsg() {
+        msgBox.className = "msg-box";
+        msgBox.textContent = "";
+      }
+
+      function setMode(mode) {
+        currentMode = mode;
+        clearMsg();
+        const isSetup = mode === "setup";
+        const isReg = mode === "register";
+        const isForgot = mode === "forgot";
+
+        setupBadge.hidden = !isSetup;
+        modeTabs.hidden = isSetup;
+        tabLogin.classList.toggle("active", mode === "login" || isForgot);
+        tabLogin.setAttribute("aria-selected", String(mode === "login" || isForgot));
+        tabRegister.classList.toggle("active", isReg);
+        tabRegister.setAttribute("aria-selected", String(isReg));
+
+        dispField.hidden = !(isSetup || isReg);
+        pwField.hidden = isForgot;
+        confirmField.hidden = !(isSetup || isReg);
+        forgotRow.hidden = mode !== "login";
+        backLoginRow.hidden = !isForgot;
+        pwInput.required = !isForgot;
+
+        if (isSetup) {
+          document.title = "Setup Admin Pertama — SIDAI";
+          subtitle.textContent = "Belum ada akun di SIDAI. Buat akun admin_it pertama untuk mengamankan dashboard.";
+          submitBtn.textContent = "Buat Akun Admin & Masuk";
+          pwInput.setAttribute("autocomplete", "new-password");
+          pwInput.setAttribute("minlength", "8");
+        } else if (isReg) {
+          document.title = "Daftar Akun — SIDAI";
+          subtitle.textContent = "Ajukan akun baru (role viewer). Akun aktif setelah disetujui Admin IT.";
+          submitBtn.textContent = "Ajukan Pendaftaran";
+          pwInput.setAttribute("autocomplete", "new-password");
+          pwInput.setAttribute("minlength", "8");
+        } else if (isForgot) {
+          document.title = "Lupa Password — SIDAI";
+          subtitle.textContent = "Masukkan username Anda. Permintaan reset akan diteruskan ke Admin IT / Telegram Dept IT.";
+          submitBtn.textContent = "Kirim Permintaan Reset";
+        } else {
+          document.title = "Masuk — SIDAI";
+          subtitle.textContent = "Masuk dengan akun lokal SIDAI untuk memantau layanan IT RS Siti Fatimah.";
+          submitBtn.textContent = "Masuk ke SIDAI";
+          pwInput.setAttribute("autocomplete", "current-password");
+          pwInput.removeAttribute("minlength");
+        }
+      }
+
+      tabLogin.addEventListener("click", function () { setMode("login"); });
+      tabRegister.addEventListener("click", function () { setMode("register"); });
+      document.getElementById("forgot-toggle-btn").addEventListener("click", function () { setMode("forgot"); });
+      document.getElementById("back-login-btn").addEventListener("click", function () { setMode("login"); });
+
+      fetch("/api/auth/state", { credentials: "same-origin" })
+        .then(function (r) { return r.json(); })
+        .then(function (state) {
+          if (state.authenticated && !state.needs_setup) {
+            window.location.replace("/");
+            return;
+          }
+          setMode(state.needs_setup ? "setup" : "login");
+        })
+        .catch(function () {
+          setMode(window.location.pathname === "/setup" ? "setup" : "login");
+        });
+
+      form.addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        clearMsg();
+        const username = document.getElementById("auth-username").value.trim();
+        const password = pwInput.value;
+        const displayName = document.getElementById("auth-display-name").value.trim();
+        const confirmPw = document.getElementById("auth-confirm").value;
+
+        if ((currentMode === "setup" || currentMode === "register") && password.length < 8) {
+          showMsg("Password minimal 8 karakter.", "error");
+          return;
+        }
+        if ((currentMode === "setup" || currentMode === "register") && password !== confirmPw) {
+          showMsg("Konfirmasi password tidak cocok.", "error");
+          return;
+        }
+
+        submitBtn.disabled = true;
+        try {
+          let endpoint = "/api/auth/login";
+          let body = { username, password };
+          if (currentMode === "setup") {
+            endpoint = "/api/auth/setup";
+            body = { username, password, display_name: displayName || "Admin IT" };
+          } else if (currentMode === "register") {
+            endpoint = "/api/auth/register";
+            body = { username, password, display_name: displayName || username };
+          } else if (currentMode === "forgot") {
+            endpoint = "/api/auth/forgot-password";
+            body = { username };
+          }
+
+          const resp = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify(body),
+          });
+          const data = await resp.json().catch(function () { return {}; });
+          if (!resp.ok) {
+            showMsg(data.detail || "Gagal memproses permintaan.", "error");
+            return;
+          }
+
+          if (currentMode === "register") {
+            form.reset();
+            showMsg(data.message || "Pendaftaran diterima — menunggu persetujuan Admin IT.", "success");
+            return;
+          }
+          if (currentMode === "forgot") {
+            showMsg(data.message || "Permintaan reset telah dikirim ke Admin IT.", "success");
+            return;
+          }
+          window.location.replace("/");
+        } catch (_err) {
+          showMsg("Tidak dapat terhubung ke server SIDAI.", "error");
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

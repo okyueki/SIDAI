@@ -43,6 +43,14 @@ from mobilejkn.services.service_detector import (
 )
 from mobilejkn.services.sync_engine import MobileJknSyncEngine, SyncEvent
 from mobilejkn.services.task_calculator import _normalize_time_str, indonesian_day_name
+from mobilejkn.auth.store import AuthStore, resolve_auth_db_path
+from mobilejkn.services.agent_store import AgentStore, resolve_agent_db_path
+from mobilejkn.web.agent_routes import agent_router
+from mobilejkn.web.auth_routes import (
+    audit_event,
+    auth_router,
+    install_auth_middleware,
+)
 from mobilejkn.web.dbsync_routes import dbsync_router
 from mobilejkn.web.uptime_routes import uptime_router
 from mobilejkn.web.analytics_routes import analytics_router
@@ -163,8 +171,9 @@ def get_logs(
 
 
 @router.delete("/api/logs")
-def clear_logs(runner: RunnerDep) -> dict[str, bool]:
+def clear_logs(request: Request, runner: RunnerDep) -> dict[str, bool]:
     runner.clear_logs()
+    audit_event(request, "logs.clear", target="runtime_logs", detail="Membersihkan buffer log live.")
     return {"cleared": True}
 
 
@@ -201,8 +210,15 @@ async def stream_events(
 
 
 @router.post("/api/sync/trigger")
-def trigger_sync(runner: RunnerDep) -> dict[str, Any]:
+def trigger_sync(request: Request, runner: RunnerDep) -> dict[str, Any]:
     queued = runner.trigger_manual_sync()
+    audit_event(
+        request,
+        "sync.manual_trigger",
+        target="mjkn",
+        detail="Trigger sinkronisasi manual Mobile JKN." if queued else "Dilewati (masih berjalan).",
+        status="ok" if queued else "skipped",
+    )
     return {
         "queued": queued,
         "message": (
@@ -214,8 +230,14 @@ def trigger_sync(runner: RunnerDep) -> dict[str, Any]:
 
 
 @router.post("/api/sync/pause")
-def set_pause(body: PauseRequest, runner: RunnerDep) -> dict[str, Any]:
+def set_pause(body: PauseRequest, request: Request, runner: RunnerDep) -> dict[str, Any]:
     runner.set_paused(body.paused)
+    audit_event(
+        request,
+        "sync.pause_toggle",
+        target="mjkn",
+        detail="Worker di-pause." if body.paused else "Worker dilanjutkan.",
+    )
     return runner.get_snapshot()
 
 
@@ -366,6 +388,7 @@ def check_or_sync_bpjs_tasks(
 @router.post("/api/manual/send")
 def send_manual_tasks(
     body: ManualSendRequest,
+    request: Request,
     runner: RunnerDep,
 ) -> dict[str, Any]:
     cleaned = body.no_rawat.strip()
@@ -409,7 +432,15 @@ def send_manual_tasks(
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Gagal mengirim manual task: {exc}") from exc
 
-    return {"ok": all(bool(item.get("ok")) for item in results), "results": results}
+    ok_all = all(bool(item.get("ok")) for item in results)
+    audit_event(
+        request,
+        "sync.manual_send",
+        target=cleaned,
+        detail=f"tasks={','.join(t for t, _ in selected)}",
+        status="ok" if ok_all else "failed",
+    )
+    return {"ok": ok_all, "results": results}
 
 
 @router.get("/api/config")
@@ -418,13 +449,28 @@ def get_public_config(runner: RunnerDep) -> dict[str, Any]:
 
 
 @router.put("/api/config/services")
-def update_public_services_config(body: dict[str, Any], runner: RunnerDep) -> dict[str, Any]:
+def update_public_services_config(
+    body: dict[str, Any],
+    request: Request,
+    runner: RunnerDep,
+) -> dict[str, Any]:
+    before = sanitize_config_for_display(runner.config)
     try:
         updated = save_service_overrides(runner.config, body)
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     runner.apply_runtime_config(updated)
-    return sanitize_config_for_display(runner.config)
+    after = sanitize_config_for_display(runner.config)
+    changed_sections = sorted(k for k in after if before.get(k) != after.get(k))
+    audit_event(
+        request,
+        "config.update",
+        target=",".join(changed_sections) or "services",
+        detail="Memperbarui konfigurasi layanan melalui Diagnostik & Config.",
+        before={k: before.get(k) for k in changed_sections},
+        after={k: after.get(k) for k in changed_sections},
+    )
+    return after
 
 
 @router.get("/api/diagnostics/mapping")
@@ -578,12 +624,19 @@ def get_satusehat_visits(
 
 @router.post("/api/satusehat/sync")
 def trigger_satusehat_sync(
+    request: Request,
     runner: RunnerDep,
     body: SatuSehatSyncRequest | None = None,
 ) -> dict[str, Any]:
     req = body or SatuSehatSyncRequest()
     if req.tanggal1 and req.tanggal2 and req.tanggal2 < req.tanggal1:
         raise HTTPException(status_code=400, detail="tanggal2 harus >= tanggal1")
+    audit_event(
+        request,
+        "satusehat.manual_sync",
+        target=req.no_rawat or req.mode,
+        detail=f"mode={req.mode}, background={req.background}",
+    )
     if req.background and not (req.no_rawat and req.no_rawat.strip()):
         queued = runner.trigger_manual_satusehat_sync(
             fast_only=(req.mode == "fast"),
@@ -786,8 +839,9 @@ def get_aplicares_rooms(
 
 
 @router.post("/api/aplicares/sync")
-def trigger_aplicares_sync(runner: RunnerDep) -> dict[str, Any]:
+def trigger_aplicares_sync(request: Request, runner: RunnerDep) -> dict[str, Any]:
     summary = runner.run_aplicares_cycle()
+    audit_event(request, "aplicares.manual_sync", target="aplicares", status="ok" if summary and summary.failed == 0 else "skipped")
     if summary is None:
         return {
             "ok": False,
@@ -884,8 +938,9 @@ def get_mwl_status(runner: RunnerDep) -> dict[str, Any]:
 
 
 @router.post("/api/mwl/sync")
-def trigger_mwl_sync(runner: RunnerDep) -> dict[str, Any]:
+def trigger_mwl_sync(request: Request, runner: RunnerDep) -> dict[str, Any]:
     summary = runner.run_mwl_cycle(force=True)
+    audit_event(request, "mwl.manual_sync", target="mwl", status="ok" if summary and summary.failed == 0 else "skipped")
     if summary is None:
         return {
             "ok": False,
@@ -934,9 +989,11 @@ def get_orthanc_crosscheck(
 @router.post("/api/orthanc/auto-sync")
 def trigger_orthanc_auto_sync(
     body: OrthancAutoSyncRequest,
+    request: Request,
     runner: RunnerDep,
 ) -> dict[str, Any]:
     t1, t2, meta = _orthanc_meta(runner, body.tanggal1, body.tanggal2)
+    audit_event(request, "orthanc.action", target="auto-sync", detail=f"{t1}..{t2}, auto_update_acsn={body.auto_update_acsn}")
     try:
         return {
             **meta,
@@ -951,8 +1008,15 @@ def trigger_orthanc_auto_sync(
 @router.post("/api/orthanc/study-action")
 def trigger_orthanc_study_action(
     body: OrthancStudyActionRequest,
+    request: Request,
     runner: RunnerDep,
 ) -> dict[str, Any]:
+    audit_event(
+        request,
+        "orthanc.action",
+        target=body.study_id,
+        detail=f"update_acsn={body.update_acsn}, send_dicom={body.send_dicom}",
+    )
     try:
         return runner.run_orthanc_study_action(
             study_id=body.study_id,
@@ -1154,6 +1218,8 @@ def create_app(
     *,
     start_worker: bool = True,
     runner: SyncRunner | None = None,
+    auth_store: AuthStore | None = None,
+    agent_store: AgentStore | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     if not logging.getLogger().handlers:
@@ -1163,10 +1229,36 @@ def create_app(
         )
     runtime_config = config if config is not None else load_runtime_config()
     sync_runner = runner if runner is not None else SyncRunner(runtime_config)
+    resolved_auth_store = (
+        auth_store
+        if auth_store is not None
+        else AuthStore(
+            resolve_auth_db_path(runtime_config.auth.state_db_path),
+            session_ttl_hours=runtime_config.auth.session_ttl_hours,
+            session_idle_hours=runtime_config.auth.session_idle_hours,
+            audit_retention_days=runtime_config.auth.audit_retention_days,
+            rate_limit_max_attempts=runtime_config.auth.rate_limit_max_attempts,
+            rate_limit_window_seconds=runtime_config.auth.rate_limit_window_seconds,
+        )
+    )
+    resolved_auth_store.bootstrap_from_env()
+    resolved_agent_store = (
+        agent_store
+        if agent_store is not None
+        else AgentStore(
+            resolve_agent_db_path(runtime_config.agent.state_db_path),
+            metrics_retention_days=runtime_config.agent.metrics_retention_days,
+            disk_alert_percent=runtime_config.agent.disk_alert_percent,
+        )
+    )
 
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI):
         fastapi_app.state.runner = sync_runner
+        fastapi_app.state.auth_store = resolved_auth_store
+        fastapi_app.state.auth_enabled = bool(runtime_config.auth.enabled)
+        fastapi_app.state.agent_store = resolved_agent_store
+        fastapi_app.state.agent_config = runtime_config.agent
         if start_worker:
             sync_runner.start()
         try:
@@ -1184,9 +1276,20 @@ def create_app(
                 sync_runner.stop(timeout_seconds=timeout_s)
             else:
                 sync_runner.close_resources()
+            if auth_store is None:
+                resolved_auth_store.close()
+            if agent_store is None:
+                resolved_agent_store.close()
 
     fastapi_app = FastAPI(title="Khanza HMS - Service Mobile JKN", version="0.2.0", lifespan=lifespan)
     fastapi_app.state.runner = sync_runner
+    fastapi_app.state.auth_store = resolved_auth_store
+    fastapi_app.state.auth_enabled = bool(runtime_config.auth.enabled)
+    fastapi_app.state.agent_store = resolved_agent_store
+    fastapi_app.state.agent_config = runtime_config.agent
+    install_auth_middleware(fastapi_app)
+    fastapi_app.include_router(auth_router)
+    fastapi_app.include_router(agent_router)
     fastapi_app.include_router(router)
     fastapi_app.include_router(dbsync_router)
     fastapi_app.include_router(wa_router)
