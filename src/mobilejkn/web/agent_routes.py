@@ -84,33 +84,43 @@ def _server_url(request: Request) -> str:
     return str(request.base_url).rstrip("/")
 
 
-_BINARY_HASH_CACHE: tuple[str, int, int, str] | None = None
-
-
-def _resolve_agent_binary() -> Path | None:
+def _resolve_named_binary(filename: str) -> Path | None:
     repo_root = Path(__file__).resolve().parents[3]
     for candidate in (
-        Path("/app/data/agent/sidai-service.exe"),
-        repo_root / "data" / "agent" / "sidai-service.exe",
-        repo_root / "sidai-service" / "dist" / "sidai-service.exe",
+        Path("/app/data/agent") / filename,
+        repo_root / "data" / "agent" / filename,
+        repo_root / "sidai-service" / "dist" / filename,
     ):
         if candidate.is_file():
             return candidate
     return None
 
 
+def _resolve_agent_binary() -> Path | None:
+    return _resolve_named_binary("sidai-service.exe")
+
+
+def _resolve_tray_binary() -> Path | None:
+    return _resolve_named_binary("sidai-tray.exe")
+
+
+_BINARY_HASH_CACHE: dict[tuple[str, int, int], str] = {}
+
+
 def _file_sha256(path: Path) -> str:
-    global _BINARY_HASH_CACHE
     st = path.stat()
     key = (str(path), st.st_mtime_ns, st.st_size)
-    if _BINARY_HASH_CACHE is not None and _BINARY_HASH_CACHE[:3] == key:
-        return _BINARY_HASH_CACHE[3]
+    cached = _BINARY_HASH_CACHE.get(key)
+    if cached is not None:
+        return cached
     h = hashlib.sha256()
     with path.open("rb") as fh:
         for chunk in iter(lambda: fh.read(65536), b""):
             h.update(chunk)
     digest = h.hexdigest()
-    _BINARY_HASH_CACHE = (*key, digest)
+    if len(_BINARY_HASH_CACHE) > 16:
+        _BINARY_HASH_CACHE.clear()
+    _BINARY_HASH_CACHE[key] = digest
     return digest
 
 
@@ -139,27 +149,35 @@ def _check_binary_download_auth(request: Request, provided_key: str) -> None:
 # LAN 1-Line Installer Endpoints (protected by enrollment key or agent Bearer)
 # ---------------------------------------------------------------------------
 
-@agent_router.get("/agent/sidai-service.exe")
-def download_agent_binary(request: Request, key: str = Query("")) -> Response:
+def _serve_agent_binary(request: Request, key: str, filename: str, err_code: str) -> Response:
     _check_binary_download_auth(request, key)
-    binary = _resolve_agent_binary()
+    binary = _resolve_named_binary(filename)
     if binary is None:
         return _err_response(
             404,
-            "binary_not_found",
-            "sidai-service.exe belum tersedia di server (letakkan di data/agent/sidai-service.exe).",
+            err_code,
+            f"{filename} belum tersedia di server (letakkan di data/agent/{filename}).",
         )
-    digest = _file_sha256(binary)
     return FileResponse(
         binary,
         media_type="application/octet-stream",
-        filename="sidai-service.exe",
+        filename=filename,
         headers={
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
-            "X-Agent-SHA256": digest,
+            "X-Agent-SHA256": _file_sha256(binary),
         },
     )
+
+
+@agent_router.get("/agent/sidai-service.exe")
+def download_agent_binary(request: Request, key: str = Query("")) -> Response:
+    return _serve_agent_binary(request, key, "sidai-service.exe", "binary_not_found")
+
+
+@agent_router.get("/agent/sidai-tray.exe")
+def download_tray_binary(request: Request, key: str = Query("")) -> Response:
+    return _serve_agent_binary(request, key, "sidai-tray.exe", "tray_not_found")
 
 
 @agent_router.get("/agent/install.ps1")
@@ -174,8 +192,38 @@ def download_agent_installer_ps1(request: Request, key: str = Query("")) -> Resp
             headers={"Cache-Control": "no-store"},
         )
     digest = _file_sha256(binary).upper()
+    tray_binary = _resolve_tray_binary()
+    tray_digest = _file_sha256(tray_binary).upper() if tray_binary is not None else ""
     server = _server_url(request)
     dl_url = f"{server}/agent/sidai-service.exe?key={expected}"
+    tray_dl_url = f"{server}/agent/sidai-tray.exe?key={expected}"
+    tray_lines: list[str] = []
+    if tray_binary is not None:
+        tray_lines = [
+            "$trayPath = Join-Path $binDir 'sidai-tray.exe'",
+            "$tmpTray = Join-Path $env:TEMP 'sidai-tray.download.exe'",
+            f"$trayHash = {_ps_single_quote(tray_digest)}",
+            f"$trayUrl = {_ps_single_quote(tray_dl_url)}",
+            "try {",
+            "  Write-Host 'Mengunduh sidai-tray.exe...'",
+            "  Invoke-WebRequest -Uri $trayUrl -OutFile $tmpTray -UseBasicParsing",
+            "  $actualTrayHash = (Get-FileHash -Path $tmpTray -Algorithm SHA256).Hash.ToUpper()",
+            "  if ($actualTrayHash -eq $trayHash) {",
+            "    Get-Process -Name 'sidai-tray' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue",
+            "    Start-Sleep -Milliseconds 300",
+            "    Move-Item -Path $tmpTray -Destination $trayPath -Force",
+            "    Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'SidaiAgentTray' -Value ('\"' + $trayPath + '\"')",
+            "    Start-Process -FilePath $trayPath",
+            "    Write-Host 'Icon tray SIDAI Agent aktif di System Tray!'",
+            "  } else {",
+            "    Remove-Item $tmpTray -Force -ErrorAction SilentlyContinue",
+            "    Write-Warning 'Checksum sidai-tray.exe tidak cocok; tray dilewati.'",
+            "  }",
+            "} catch {",
+            "  Remove-Item $tmpTray -Force -ErrorAction SilentlyContinue",
+            "  Write-Warning ('Gagal memasang tray: ' + $_.Exception.Message)",
+            "}",
+        ]
     script = "\n".join(
         [
             "$ErrorActionPreference = 'Stop'",
@@ -237,6 +285,7 @@ def download_agent_installer_ps1(request: Request, key: str = Query("")) -> Resp
             "  sc.exe failure $svcName reset= 86400 actions= restart/5000/restart/15000/restart/60000 | Out-Null",
             "}",
             "Start-Service -Name $svcName",
+            *tray_lines,
             "Write-Host 'Selesai! SIDAI Endpoint Agent aktif & berjalan di background.'",
             "",
         ]
@@ -436,20 +485,34 @@ def devices_patch(device_id: int, body: DevicePatchIn, request: Request) -> dict
 @agent_router.post("/api/devices/{device_id}/commands")
 def devices_queue_command(device_id: int, body: DeviceCommandIn, request: Request) -> dict[str, Any]:
     require_admin(request)
+    payload = body.payload if isinstance(body.payload, dict) else {}
+    if body.type == "kill_pid":
+        raw_pid = payload.get("pid")
+        if isinstance(raw_pid, bool) or not isinstance(raw_pid, int) or raw_pid <= 0:
+            raise HTTPException(status_code=400, detail="Field payload.pid harus berupa bilangan bulat positif.")
+        payload = {"pid": raw_pid, "exe": str(payload.get("exe") or "").strip()[:120]}
     try:
         cmd = _get_store(request).queue_command(
             device_id,
             command_type=body.type,
-            payload=body.payload,
+            payload=payload,
         )
     except AgentError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    action = "agent.screen_view" if cmd["type"] == "capture_desktop" else "agent.command_queue"
+    if cmd["type"] == "capture_desktop":
+        action = "agent.screen_view"
+        detail = f"type=capture_desktop, command_id={cmd['id']}"
+    elif cmd["type"] == "kill_pid":
+        action = "agent.kill_pid"
+        detail = f"pid={payload.get('pid')}, exe={payload.get('exe') or '-'}, command_id={cmd['id']}"
+    else:
+        action = "agent.command_queue"
+        detail = f"type={cmd['type']}, command_id={cmd['id']}"
     audit_event(
         request,
         action,
         target=f"device:{device_id}",
-        detail=f"type={cmd['type']}, command_id={cmd['id']}",
+        detail=detail,
     )
     return {"command": cmd}
 

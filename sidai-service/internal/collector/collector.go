@@ -49,10 +49,17 @@ type Hardware struct {
 }
 
 type Metrics struct {
-	CPUPercent    float64
-	RAMPercent    float64
-	DiskPercent   float64
-	UptimeSeconds uint64
+	CPUPercent        float64
+	RAMPercent        float64
+	DiskPercent       float64
+	SwapPercent       float64
+	NetInMbps         float64
+	NetOutMbps        float64
+	NetErrRate        float64
+	LatencyMs         float64
+	JitterMs          float64
+	PacketLossPercent float64
+	UptimeSeconds     uint64
 }
 
 func Collect(deviceUUID, agentVersion string) (Snapshot, error) {
@@ -111,6 +118,8 @@ func Collect(deviceUUID, agentVersion string) (Snapshot, error) {
 		serial = info.HostID
 	}
 
+	ext := collectExtendedMetrics()
+
 	return Snapshot{
 		UUID:         deviceUUID,
 		Hostname:     hostname,
@@ -137,10 +146,17 @@ func Collect(deviceUUID, agentVersion string) (Snapshot, error) {
 			Username:     username,
 		},
 		Metrics: Metrics{
-			CPUPercent:    cpuPct,
-			RAMPercent:    vm.UsedPercent,
-			DiskPercent:   usage.UsedPercent,
-			UptimeSeconds: info.Uptime,
+			CPUPercent:        cpuPct,
+			RAMPercent:        vm.UsedPercent,
+			DiskPercent:       usage.UsedPercent,
+			SwapPercent:       ext.SwapPercent,
+			NetInMbps:         ext.NetInMbps,
+			NetOutMbps:        ext.NetOutMbps,
+			NetErrRate:        ext.NetErrRate,
+			LatencyMs:         ext.LatencyMs,
+			JitterMs:          ext.JitterMs,
+			PacketLossPercent: ext.PacketLossPercent,
+			UptimeSeconds:     info.Uptime,
 		},
 		CriticalSoftware: collectCriticalSoftware(),
 		USB:              collectUSBInventory(),

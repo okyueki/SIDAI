@@ -86,9 +86,11 @@ func NewClient(server string, log zerolog.Logger) *Client {
 		SetRetryWaitTime(500 * time.Millisecond).
 		SetRetryMaxWaitTime(2 * time.Second)
 
+	cleanServer := strings.TrimRight(server, "/")
+	collector.SetProbeTarget(cleanServer)
 	return &Client{
 		http:   http,
-		server: strings.TrimRight(server, "/"),
+		server: cleanServer,
 		log:    log,
 	}
 }
@@ -151,15 +153,22 @@ func (c *Client) Register(enrollmentKey string, snap collector.Snapshot) (apiKey
 
 func (c *Client) Heartbeat(apiKey string, snap collector.Snapshot) (HeartbeatResult, error) {
 	payload := map[string]any{
-		"cpu_percent":    snap.Metrics.CPUPercent,
-		"ram_percent":    snap.Metrics.RAMPercent,
-		"disk_percent":   snap.Metrics.DiskPercent,
-		"uptime_seconds": snap.Metrics.UptimeSeconds,
-		"hostname":       snap.Hostname,
-		"computer_name":  snap.ComputerName,
-		"ip_address":     snap.IPAddress,
-		"mac_address":    snap.MACAddress,
-		"agent_version":  snap.AgentVersion,
+		"cpu_percent":         snap.Metrics.CPUPercent,
+		"ram_percent":         snap.Metrics.RAMPercent,
+		"disk_percent":        snap.Metrics.DiskPercent,
+		"swap_percent":        snap.Metrics.SwapPercent,
+		"net_in_mbps":         snap.Metrics.NetInMbps,
+		"net_out_mbps":        snap.Metrics.NetOutMbps,
+		"net_err_rate":        snap.Metrics.NetErrRate,
+		"latency_ms":          snap.Metrics.LatencyMs,
+		"jitter_ms":           snap.Metrics.JitterMs,
+		"packet_loss_percent": snap.Metrics.PacketLossPercent,
+		"uptime_seconds":      snap.Metrics.UptimeSeconds,
+		"hostname":            snap.Hostname,
+		"computer_name":       snap.ComputerName,
+		"ip_address":          snap.IPAddress,
+		"mac_address":         snap.MACAddress,
+		"agent_version":       snap.AgentVersion,
 		"hardware": map[string]any{
 			"manufacturer":  snap.Hardware.Manufacturer,
 			"model":         snap.Hardware.Model,

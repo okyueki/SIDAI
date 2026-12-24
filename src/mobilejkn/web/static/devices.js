@@ -154,43 +154,144 @@
     });
   }
 
-  function renderMetricsSvg(points) {
-    const host = document.getElementById("dev-metrics-chart");
+  function fmtShortTime(iso) {
+    if (!iso) return "";
+    const s = String(iso);
+    return s.length >= 16 ? s.slice(11, 16) : s;
+  }
+
+  function renderLineChartSvg(hostId, points, series, opts) {
+    const host = document.getElementById(hostId);
     if (!host) return;
     if (!points || !points.length) {
-      host.innerHTML = `<p class="hint" style="padding:18px;text-align:center;">Belum ada histori metrik untuk rentang ini.</p>`;
+      host.innerHTML = `<p class="hint" style="padding:14px;text-align:center;margin:0;">Menunggu sampel metrik...</p>`;
       return;
     }
-    const W = 640;
-    const H = 160;
-    const padL = 32;
+    const W = 620;
+    const H = opts && opts.height ? opts.height : 125;
+    const padL = 36;
     const padR = 10;
-    const padT = 12;
-    const padB = 22;
+    const padT = 10;
+    const padB = 20;
     const iw = W - padL - padR;
     const ih = H - padT - padB;
+    let maxVal = opts && opts.fixedMax ? opts.fixedMax : 0;
+    if (!maxVal) {
+      for (const s of series) {
+        for (const p of points) {
+          const v = Number(p[s.key]) || 0;
+          if (v > maxVal) maxVal = v;
+        }
+      }
+      maxVal = maxVal <= 0 ? 1 : maxVal * 1.18;
+    }
     const xAt = (i) => (points.length === 1 ? padL + iw / 2 : padL + (i / (points.length - 1)) * iw);
-    const yAt = (v) => padT + ih - (Math.max(0, Math.min(100, Number(v) || 0)) / 100) * ih;
-    const linePath = (key) => points.map((p, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(p[key]).toFixed(1)}`).join(" ");
-    const grid = [0, 50, 100]
-      .map((val) => {
+    const yAt = (v) => padT + ih - (Math.max(0, Math.min(maxVal, Number(v) || 0)) / maxVal) * ih;
+    const grid = [0, 0.5, 1]
+      .map((frac) => {
+        const val = maxVal * frac;
         const y = yAt(val).toFixed(1);
-        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" class="dev-svg-grid"/><text x="${padL - 5}" y="${Number(y) + 3}" class="dev-svg-lbl" text-anchor="end">${val}</text>`;
+        const lbl = val >= 10 ? val.toFixed(0) : val.toFixed(1);
+        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" class="dev-svg-grid"/><text x="${padL - 5}" y="${Number(y) + 3}" class="dev-svg-lbl" text-anchor="end">${lbl}</text>`;
       })
       .join("");
-    host.innerHTML = `
-      <svg viewBox="0 0 ${W} ${H}" class="dev-svg" role="img" aria-label="Grafik CPU, RAM, Disk">
-        ${grid}
-        <path d="${linePath("cpu_percent")}" fill="none" stroke="#29b6f6" stroke-width="2"/>
-        <path d="${linePath("ram_percent")}" fill="none" stroke="#a78bfa" stroke-width="2"/>
-        <path d="${linePath("disk_percent")}" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="4 3"/>
-      </svg>
-      <div class="dev-chart-legend">
-        <span><i style="background:#29b6f6"></i>CPU</span>
-        <span><i style="background:#a78bfa"></i>RAM</span>
-        <span><i style="background:#f59e0b"></i>Disk</span>
+    const xFirst = `<text x="${padL}" y="${H - 4}" class="dev-svg-lbl" text-anchor="start">${esc(fmtShortTime(points[0].ts))}</text>`;
+    const xLast = points.length > 1
+      ? `<text x="${W - padR}" y="${H - 4}" class="dev-svg-lbl" text-anchor="end">${esc(fmtShortTime(points[points.length - 1].ts))}</text>`
+      : "";
+    const defs = series
+      .map((s, idx) => `<linearGradient id="${esc(hostId)}-g${idx}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${s.color}" stop-opacity="0.26"/><stop offset="100%" stop-color="${s.color}" stop-opacity="0.01"/></linearGradient>`)
+      .join("");
+    const paths = series
+      .map((s, idx) => {
+        const dLine = points.map((p, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(p[s.key]).toFixed(1)}`).join(" ");
+        const dash = s.dash ? ` stroke-dasharray="${s.dash}"` : "";
+        const baseY = (padT + ih).toFixed(1);
+        const area = points.length > 1 && !s.dash
+          ? `<path d="${dLine} L${xAt(points.length - 1).toFixed(1)},${baseY} L${xAt(0).toFixed(1)},${baseY} Z" fill="url(#${esc(hostId)}-g${idx})"/>`
+          : "";
+        const lastX = xAt(points.length - 1).toFixed(1);
+        const lastY = yAt(points[points.length - 1][s.key]).toFixed(1);
+        return `${area}<path d="${dLine}" fill="none" stroke="${s.color}" stroke-width="2"${dash}/><circle cx="${lastX}" cy="${lastY}" r="2.8" fill="${s.color}"/>`;
+      })
+      .join("");
+    const legend = series
+      .map((s) => `<span><i style="background:${s.color}"></i>${esc(s.label)}</span>`)
+      .join("");
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="dev-svg" style="height:${H}px"><defs>${defs}</defs>${grid}${xFirst}${xLast}${paths}</svg><div class="dev-chart-legend">${legend}</div>`;
+  }
+
+  function renderGauge(label, value, unit, maxVal, color) {
+    const num = Math.max(0, Number(value) || 0);
+    const pct = Math.max(0, Math.min(1, num / maxVal));
+    const r = 30;
+    const c = 2 * Math.PI * r;
+    const off = c * (1 - pct);
+    const disp = unit === "%" ? num.toFixed(0) : num.toFixed(1);
+    return `
+      <div class="dev-gauge">
+        <span class="dev-gauge-lbl">${esc(label)}</span>
+        <svg viewBox="0 0 80 80" width="82" height="82" aria-label="${esc(label)} ${disp}${esc(unit)}">
+          <circle cx="40" cy="40" r="${r}" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="7"/>
+          <circle cx="40" cy="40" r="${r}" fill="none" stroke="${color}" stroke-width="7" stroke-linecap="round"
+            stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 40 40)"/>
+          <text x="40" y="42" text-anchor="middle" class="dev-gauge-val">${disp}</text>
+          <text x="40" y="54" text-anchor="middle" class="dev-gauge-unit">${esc(unit)}</text>
+        </svg>
       </div>
     `;
+  }
+
+  function renderOrvisMetrics(d, points) {
+    const kpiHost = document.getElementById("dev-orv-kpis");
+    if (kpiHost) {
+      const kpis = [
+        ["CPU USAGE", d.cpu_percent, "%", "is-ok"],
+        ["MEMORY USAGE", d.ram_percent, "%", "is-purple"],
+        ["TRAFFIC IN", d.net_in_mbps || 0, "Mbps", "is-info"],
+        ["LATENCY", d.latency_ms || 0, "ms", "is-ok"],
+        ["JITTER", d.jitter_ms || 0, "ms", "is-warn"],
+        ["PACKET LOSS", d.packet_loss_percent || 0, "%", (d.packet_loss_percent || 0) > 0 ? "is-err" : "is-ok"],
+        ["UPTIME", Math.floor((d.uptime_seconds || 0) / 3600), "j", "is-info"],
+        ["ERROR RATE", d.net_err_rate || 0, "/s", (d.net_err_rate || 0) > 0 ? "is-err" : "is-ok"],
+      ];
+      kpiHost.innerHTML = kpis
+        .map(([lbl, val, unit, cls]) => `<div class="dev-okpi ${cls}"><span>${esc(lbl)}</span><strong class="mono">${esc(val)} <small>${esc(unit)}</small></strong></div>`)
+        .join("");
+    }
+    renderLineChartSvg("dev-chart-cpumem", points, [
+      { key: "cpu_percent", label: "CPU %", color: "#29b6f6" },
+      { key: "ram_percent", label: "Memory %", color: "#a78bfa" },
+    ], { fixedMax: 100 });
+    renderLineChartSvg("dev-chart-net", points, [
+      { key: "net_in_mbps", label: "Inbound (Mbps)", color: "#22c55e" },
+      { key: "net_out_mbps", label: "Outbound (Mbps)", color: "#f59e0b" },
+    ], {});
+    renderLineChartSvg("dev-chart-diskswap", points, [
+      { key: "disk_percent", label: "Disk %", color: "#f59e0b" },
+      { key: "swap_percent", label: "Swap %", color: "#38bdf8", dash: "4 3" },
+    ], { fixedMax: 100, height: 110 });
+    renderLineChartSvg("dev-chart-latency", points, [
+      { key: "latency_ms", label: "Latency (ms)", color: "#29b6f6" },
+    ], { height: 110 });
+    renderLineChartSvg("dev-chart-jitter", points, [
+      { key: "jitter_ms", label: "Jitter (ms)", color: "#f59e0b" },
+    ], { height: 110 });
+    renderLineChartSvg("dev-chart-loss", points, [
+      { key: "packet_loss_percent", label: "Packet Loss %", color: "#ff5c5c" },
+    ], { fixedMax: 100, height: 110 });
+
+    const gHost = document.getElementById("dev-gauges");
+    if (gHost) {
+      const lat = d.latency_ms || 0;
+      const latColor = lat > 100 ? "#ff5c5c" : lat > 50 ? "#f59e0b" : "#29b6f6";
+      gHost.innerHTML = [
+        renderGauge("CPU", d.cpu_percent, "%", 100, d.cpu_percent >= 85 ? "#ff5c5c" : "#22c55e"),
+        renderGauge("MEMORY", d.ram_percent, "%", 100, "#a78bfa"),
+        renderGauge("DISK", d.disk_percent, "%", 100, d.disk_percent >= 90 ? "#ff5c5c" : "#f59e0b"),
+        renderGauge("LATENCY", lat, "ms", Math.max(50, lat * 1.5), latColor),
+      ].join("");
+    }
   }
 
   async function loadDetail(id, silent) {
@@ -260,32 +361,73 @@
       : `<span class="hint">${esc((d.sensors || {}).note || "Sensor suhu tidak didukung / kosong.")}</span>`;
 
     const susp = d.suspicious_processes || [];
+    const canKill = !window.SIDAI_USER || window.SIDAI_USER.role === "admin_it";
     document.getElementById("dev-susp-list").innerHTML = susp.length
-      ? susp.map((p) => `<div class="dev-kv"><strong class="mono">${esc(p.exe)} (PID ${p.pid})</strong> <span class="hint">${esc((p.reasons || []).join(", "))}</span></div>`).join("")
+      ? susp
+          .map((p) => {
+            const killBtn = canKill
+              ? `<button class="btn btn-sm dev-kill-btn" type="button" data-kill-pid="${Number(p.pid)}" data-kill-exe="${esc(p.exe || "")}">Kill</button>`
+              : "";
+            return `<div class="dev-kv" style="justify-content:space-between;"><div><strong class="mono">${esc(p.exe)} (PID ${Number(p.pid)})</strong> <span class="hint">${esc((p.reasons || []).join(", "))}</span></div>${killBtn}</div>`;
+          })
+          .join("")
       : `<span class="hint">Tidak ada proses mencurigakan terdeteksi.</span>`;
+
+    document.getElementById("dev-susp-list").querySelectorAll("[data-kill-pid]").forEach((btn) => {
+      btn.addEventListener("click", () => killProcess(Number(btn.dataset.killPid), btn.dataset.killExe || ""));
+    });
 
     if (mResp.ok) {
       const mData = await mResp.json();
-      renderMetricsSvg(mData.metrics || []);
+      renderOrvisMetrics(d, mData.metrics || []);
     }
 
     if (cResp.ok) {
       const cData = await cResp.json();
       const cmds = cData.commands || [];
-      document.getElementById("dev-cmd-list").innerHTML = cmds.length
+      const cmdHost = document.getElementById("dev-cmd-list");
+      cmdHost.innerHTML = cmds.length
         ? cmds
             .map((c) => {
               const stClass = c.status === "completed" ? "pill-ok" : c.status === "failed" || c.status === "expired" ? "pill-err" : "pill-warn";
-              const preview = c.result && c.type !== "capture_desktop"
-                ? `<pre class="dev-cmd-pre">${esc(JSON.stringify(c.result, null, 2).slice(0, 1200))}</pre>`
-                : c.result && c.type === "capture_desktop" && c.result.width
-                  ? `<div class="hint mono">Snapshot JPEG ${c.result.width}&times;${c.result.height} (${Math.round((c.result.size_bytes || 0) / 1024)} KB)</div>`
-                  : "";
+              let preview = "";
+              if (c.result && c.type === "capture_desktop" && c.result.width) {
+                preview = `<div class="hint mono">Snapshot JPEG ${c.result.width}&times;${c.result.height} (${Math.round((c.result.size_bytes || 0) / 1024)} KB)</div>`;
+              } else if (c.result && c.type === "list_processes" && Array.isArray(c.result.processes)) {
+                const rows = c.result.processes.slice(0, 80).map((p) => {
+                  const killBtn = canKill
+                    ? `<button class="btn btn-sm dev-kill-btn" type="button" data-kill-pid="${Number(p.pid)}" data-kill-exe="${esc(p.exe || "")}">Kill</button>`
+                    : "";
+                  const cpuTxt = p.cpu_percent ? `${Number(p.cpu_percent).toFixed(1)}%` : "-";
+                  return `<tr><td class="mono">${Number(p.pid)}</td><td class="mono"><strong>${esc(p.exe || "-")}</strong></td><td class="mono hint">${cpuTxt}</td><td class="hint">${esc(p.user || "-")}</td><td>${killBtn}</td></tr>`;
+                }).join("");
+                preview = `<div class="table-wrap small-table" style="margin-top:8px;max-height:300px;overflow:auto;"><table><thead><tr><th scope="col">PID</th><th scope="col">Nama Exe</th><th scope="col">CPU</th><th scope="col">User</th><th scope="col">Aksi</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+              } else if (c.result) {
+                preview = `<pre class="dev-cmd-pre">${esc(JSON.stringify(c.result, null, 2).slice(0, 1200))}</pre>`;
+              }
               return `<div class="dev-cmd-item"><div style="display:flex;justify-content:space-between;gap:8px;"><strong class="mono">#${c.id} ${esc(c.type)}</strong><span class="pill ${stClass}">${esc(c.status)}</span></div><div class="hint mono">${esc(fmtTime(c.created_at))} ${c.error_message ? " • " + esc(c.error_message) : ""}</div>${preview}</div>`;
             })
             .join("")
         : `<span class="hint">Belum ada riwayat command.</span>`;
+      cmdHost.querySelectorAll("[data-kill-pid]").forEach((btn) => {
+        btn.addEventListener("click", () => killProcess(Number(btn.dataset.killPid), btn.dataset.killExe || ""));
+      });
     }
+  }
+
+  async function killProcess(pid, exe) {
+    if (!selectedId || !pid || pid <= 0) return;
+    const label = exe ? `${exe} (PID ${pid})` : `PID ${pid}`;
+    if (!window.confirm(`Hentikan paksa proses ${label}?\nAksi ini tercatat di Audit Trail.`)) return;
+    const r = await fetch(`/api/devices/${selectedId}/commands`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "kill_pid", payload: { pid, exe } }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) return toast(data.detail || "Gagal mengirim command kill_pid.", "error");
+    toast(`Perintah kill_pid dikirim untuk ${label}.`, "success");
+    loadDetail(selectedId, true);
   }
 
   function wireEvents() {

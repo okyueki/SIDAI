@@ -2176,13 +2176,45 @@
 
                   <div class="dev-tab-panel" data-dev-panel="summary">
                     <div class="dev-chart-head">
-                      <span class="hint">Metrik Historis (agregat 1 menit)</span>
+                      <span class="hint">Metrik Real-Time &amp; Historis (agregat 1 menit)</span>
                       <select id="dev-metrics-hours" aria-label="Rentang grafik">
                         <option value="24">24 Jam</option>
                         <option value="168">7 Hari</option>
                       </select>
                     </div>
-                    <div id="dev-metrics-chart" class="dev-chart-wrap"></div>
+                    <div id="dev-orv-kpis" class="dev-orv-kpis"></div>
+                    <div class="dev-chart-box">
+                      <div class="dev-chart-title">CPU &amp; MEMORY USAGE (%)</div>
+                      <div id="dev-chart-cpumem"></div>
+                    </div>
+                    <div class="dev-chart-box">
+                      <div class="dev-chart-title">NETWORK TRAFFIC (Mbps)</div>
+                      <div id="dev-chart-net"></div>
+                    </div>
+                    <div class="dev-chart-2col">
+                      <div class="dev-chart-box">
+                        <div class="dev-chart-title">DISK &amp; SWAP (%)</div>
+                        <div id="dev-chart-diskswap"></div>
+                      </div>
+                      <div class="dev-chart-box">
+                        <div class="dev-chart-title">LATENCY (ms)</div>
+                        <div id="dev-chart-latency"></div>
+                      </div>
+                    </div>
+                    <div class="dev-chart-2col">
+                      <div class="dev-chart-box">
+                        <div class="dev-chart-title">JITTER (ms)</div>
+                        <div id="dev-chart-jitter"></div>
+                      </div>
+                      <div class="dev-chart-box">
+                        <div class="dev-chart-title">PACKET LOSS (%)</div>
+                        <div id="dev-chart-loss"></div>
+                      </div>
+                    </div>
+                    <div class="dev-chart-box">
+                      <div class="dev-chart-title">CURRENT RESOURCE USAGE</div>
+                      <div id="dev-gauges" class="dev-gauges"></div>
+                    </div>
                     <div id="dev-hw-grid" class="dev-info-grid"></div>
                     <form id="dev-edit-form" class="dev-edit-form auth-admin-only">
                       <div class="form-field">

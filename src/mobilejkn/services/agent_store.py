@@ -17,7 +17,7 @@ from typing import Any
 
 from mobilejkn.auth.store import _dict_factory, _hash_token as _hash_key, _iso_utc, _parse_iso, _utc_now
 
-ALLOWED_COMMAND_TYPES = frozenset({"list_processes", "capture_desktop"})
+ALLOWED_COMMAND_TYPES = frozenset({"list_processes", "capture_desktop", "kill_pid"})
 ONLINE_THRESHOLD_SECONDS = 45
 COMMAND_TTL_SECONDS = 300
 _PRUNE_INTERVAL_SECONDS = 3600
@@ -50,6 +50,13 @@ CREATE TABLE IF NOT EXISTS devices (
     cpu_percent REAL NOT NULL DEFAULT 0,
     ram_percent REAL NOT NULL DEFAULT 0,
     disk_percent REAL NOT NULL DEFAULT 0,
+    swap_percent REAL NOT NULL DEFAULT 0,
+    net_in_mbps REAL NOT NULL DEFAULT 0,
+    net_out_mbps REAL NOT NULL DEFAULT 0,
+    net_err_rate REAL NOT NULL DEFAULT 0,
+    latency_ms REAL NOT NULL DEFAULT 0,
+    jitter_ms REAL NOT NULL DEFAULT 0,
+    packet_loss_percent REAL NOT NULL DEFAULT 0,
     uptime_seconds INTEGER NOT NULL DEFAULT 0,
     inventory_updated_at TEXT,
     last_seen_at TEXT,
@@ -66,6 +73,13 @@ CREATE TABLE IF NOT EXISTS device_metrics (
     cpu_percent REAL NOT NULL DEFAULT 0,
     ram_percent REAL NOT NULL DEFAULT 0,
     disk_percent REAL NOT NULL DEFAULT 0,
+    swap_percent REAL NOT NULL DEFAULT 0,
+    net_in_mbps REAL NOT NULL DEFAULT 0,
+    net_out_mbps REAL NOT NULL DEFAULT 0,
+    net_err_rate REAL NOT NULL DEFAULT 0,
+    latency_ms REAL NOT NULL DEFAULT 0,
+    jitter_ms REAL NOT NULL DEFAULT 0,
+    packet_loss_percent REAL NOT NULL DEFAULT 0,
     uptime_seconds INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (device_id, ts)
 );
@@ -208,7 +222,24 @@ class AgentStore:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(_SCHEMA_SQL)
+        self._ensure_extended_columns_locked()
         self._conn.commit()
+
+    def _ensure_extended_columns_locked(self) -> None:
+        ext_cols = (
+            ("swap_percent", "REAL NOT NULL DEFAULT 0"),
+            ("net_in_mbps", "REAL NOT NULL DEFAULT 0"),
+            ("net_out_mbps", "REAL NOT NULL DEFAULT 0"),
+            ("net_err_rate", "REAL NOT NULL DEFAULT 0"),
+            ("latency_ms", "REAL NOT NULL DEFAULT 0"),
+            ("jitter_ms", "REAL NOT NULL DEFAULT 0"),
+            ("packet_loss_percent", "REAL NOT NULL DEFAULT 0"),
+        )
+        for tbl in ("devices", "device_metrics"):
+            existing = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
+            for col_name, col_def in ext_cols:
+                if col_name not in existing:
+                    self._conn.execute(f"ALTER TABLE {tbl} ADD COLUMN {col_name} {col_def}")
 
     def close(self) -> None:
         with self._lock:
@@ -228,7 +259,7 @@ class AgentStore:
             raise AgentError("rate_limited", "Terlalu banyak percobaan register. Coba lagi nanti.", status_code=429)
         bucket.append(now_mono)
 
-    def _row_to_summary(self, row: sqlite3.Row, now_dt: datetime | None = None) -> dict[str, Any]:
+    def _row_to_summary(self, row: dict[str, Any], now_dt: datetime | None = None) -> dict[str, Any]:
         d = dict(row)
         online = _is_online(d["last_seen_at"], now_dt) and not d["revoked_at"]
         return {
@@ -248,6 +279,13 @@ class AgentStore:
             "cpu_percent": round(float(d["cpu_percent"] or 0.0), 1),
             "ram_percent": round(float(d["ram_percent"] or 0.0), 1),
             "disk_percent": round(float(d["disk_percent"] or 0.0), 1),
+            "swap_percent": round(float(d.get("swap_percent") or 0.0), 1),
+            "net_in_mbps": round(float(d.get("net_in_mbps") or 0.0), 2),
+            "net_out_mbps": round(float(d.get("net_out_mbps") or 0.0), 2),
+            "net_err_rate": round(float(d.get("net_err_rate") or 0.0), 2),
+            "latency_ms": round(float(d.get("latency_ms") or 0.0), 2),
+            "jitter_ms": round(float(d.get("jitter_ms") or 0.0), 2),
+            "packet_loss_percent": round(float(d.get("packet_loss_percent") or 0.0), 1),
             "uptime_seconds": int(d["uptime_seconds"] or 0),
             "online": online,
             "disk_warn": float(d["disk_percent"] or 0.0) >= self.disk_alert_percent,
@@ -258,7 +296,7 @@ class AgentStore:
             "updated_at": d["updated_at"],
         }
 
-    def _row_to_detail(self, row: sqlite3.Row) -> dict[str, Any]:
+    def _row_to_detail(self, row: dict[str, Any]) -> dict[str, Any]:
         d = dict(row)
         item = self._row_to_summary(row)
         item["hardware"] = _json_loads(d["hardware_json"], {})
@@ -268,7 +306,7 @@ class AgentStore:
         item["suspicious_processes"] = _json_loads(d["suspicious_processes_json"], [])
         return item
 
-    def _row_to_command(self, row: sqlite3.Row) -> dict[str, Any]:
+    def _row_to_command(self, row: dict[str, Any]) -> dict[str, Any]:
         d = dict(row)
         return {
             "id": int(d["id"]),
@@ -422,7 +460,7 @@ class AgentStore:
                 "api_key": new_api_key,
             }
 
-    def _authenticate_device_locked(self, raw_api_key: str) -> sqlite3.Row:
+    def _authenticate_device_locked(self, raw_api_key: str) -> dict[str, Any]:
         if not raw_api_key:
             raise AgentError("unauthorized", "Header Authorization: Bearer <api_key> wajib diisi.", status_code=401)
         key_hash = _hash_key(raw_api_key)
@@ -457,6 +495,13 @@ class AgentStore:
         cpu_pct = float(payload.get("cpu_percent") or 0.0)
         ram_pct = float(payload.get("ram_percent") or 0.0)
         disk_pct = float(payload.get("disk_percent") or 0.0)
+        swap_pct = float(payload.get("swap_percent") or 0.0)
+        net_in = max(0.0, float(payload.get("net_in_mbps") or 0.0))
+        net_out = max(0.0, float(payload.get("net_out_mbps") or 0.0))
+        net_err = max(0.0, float(payload.get("net_err_rate") or 0.0))
+        lat_ms = max(0.0, float(payload.get("latency_ms") or 0.0))
+        jit_ms = max(0.0, float(payload.get("jitter_ms") or 0.0))
+        loss_pct = max(0.0, min(100.0, float(payload.get("packet_loss_percent") or 0.0)))
         uptime_s = max(0, int(payload.get("uptime_seconds") or 0))
 
         with self._lock:
@@ -503,7 +548,10 @@ class AgentStore:
                         hardware_json = ?, critical_software_json = ?, usb_json = ?,
                         sensors_json = ?, suspicious_processes_json = ?, inventory_hash = ?,
                         inventory_updated_at = ?,
-                        cpu_percent = ?, ram_percent = ?, disk_percent = ?, uptime_seconds = ?,
+                        cpu_percent = ?, ram_percent = ?, disk_percent = ?,
+                        swap_percent = ?, net_in_mbps = ?, net_out_mbps = ?, net_err_rate = ?,
+                        latency_ms = ?, jitter_ms = ?, packet_loss_percent = ?,
+                        uptime_seconds = ?,
                         last_seen_at = ?, updated_at = ?
                     WHERE id = ?
                     """,
@@ -523,6 +571,13 @@ class AgentStore:
                         cpu_pct,
                         ram_pct,
                         disk_pct,
+                        swap_pct,
+                        net_in,
+                        net_out,
+                        net_err,
+                        lat_ms,
+                        jit_ms,
+                        loss_pct,
                         uptime_s,
                         now,
                         now,
@@ -534,7 +589,10 @@ class AgentStore:
                     """
                     UPDATE devices SET
                         hostname = ?, computer_name = ?, ip_address = ?, mac_address = ?, agent_version = ?,
-                        cpu_percent = ?, ram_percent = ?, disk_percent = ?, uptime_seconds = ?,
+                        cpu_percent = ?, ram_percent = ?, disk_percent = ?,
+                        swap_percent = ?, net_in_mbps = ?, net_out_mbps = ?, net_err_rate = ?,
+                        latency_ms = ?, jitter_ms = ?, packet_loss_percent = ?,
+                        uptime_seconds = ?,
                         last_seen_at = ?, updated_at = ?
                     WHERE id = ?
                     """,
@@ -547,6 +605,13 @@ class AgentStore:
                         cpu_pct,
                         ram_pct,
                         disk_pct,
+                        swap_pct,
+                        net_in,
+                        net_out,
+                        net_err,
+                        lat_ms,
+                        jit_ms,
+                        loss_pct,
                         uptime_s,
                         now,
                         now,
@@ -557,15 +622,30 @@ class AgentStore:
             # 1-minute aggregated upsert keeps 100 PCs x 7 days at ~1M rows.
             self._conn.execute(
                 """
-                INSERT INTO device_metrics (device_id, ts, cpu_percent, ram_percent, disk_percent, uptime_seconds)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO device_metrics (
+                    device_id, ts, cpu_percent, ram_percent, disk_percent,
+                    swap_percent, net_in_mbps, net_out_mbps, net_err_rate,
+                    latency_ms, jitter_ms, packet_loss_percent, uptime_seconds
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(device_id, ts) DO UPDATE SET
                     cpu_percent = excluded.cpu_percent,
                     ram_percent = excluded.ram_percent,
                     disk_percent = excluded.disk_percent,
+                    swap_percent = excluded.swap_percent,
+                    net_in_mbps = excluded.net_in_mbps,
+                    net_out_mbps = excluded.net_out_mbps,
+                    net_err_rate = excluded.net_err_rate,
+                    latency_ms = excluded.latency_ms,
+                    jitter_ms = excluded.jitter_ms,
+                    packet_loss_percent = excluded.packet_loss_percent,
                     uptime_seconds = excluded.uptime_seconds
                 """,
-                (dev_id, bucket_ts, cpu_pct, ram_pct, disk_pct, uptime_s),
+                (
+                    dev_id, bucket_ts, cpu_pct, ram_pct, disk_pct,
+                    swap_pct, net_in, net_out, net_err,
+                    lat_ms, jit_ms, loss_pct, uptime_s,
+                ),
             )
 
             self._expire_stale_commands_locked(now_dt)
@@ -815,7 +895,9 @@ class AgentStore:
         with self._lock:
             rows = self._conn.execute(
                 """
-                SELECT ts, cpu_percent, ram_percent, disk_percent, uptime_seconds
+                SELECT ts, cpu_percent, ram_percent, disk_percent,
+                       swap_percent, net_in_mbps, net_out_mbps, net_err_rate,
+                       latency_ms, jitter_ms, packet_loss_percent, uptime_seconds
                 FROM device_metrics
                 WHERE device_id = ? AND ts >= ?
                 ORDER BY ts ASC
@@ -828,6 +910,13 @@ class AgentStore:
                 "cpu_percent": round(float(r["cpu_percent"]), 1),
                 "ram_percent": round(float(r["ram_percent"]), 1),
                 "disk_percent": round(float(r["disk_percent"]), 1),
+                "swap_percent": round(float(r.get("swap_percent") or 0.0), 1),
+                "net_in_mbps": round(float(r.get("net_in_mbps") or 0.0), 2),
+                "net_out_mbps": round(float(r.get("net_out_mbps") or 0.0), 2),
+                "net_err_rate": round(float(r.get("net_err_rate") or 0.0), 2),
+                "latency_ms": round(float(r.get("latency_ms") or 0.0), 2),
+                "jitter_ms": round(float(r.get("jitter_ms") or 0.0), 2),
+                "packet_loss_percent": round(float(r.get("packet_loss_percent") or 0.0), 1),
                 "uptime_seconds": int(r["uptime_seconds"]),
             }
             for r in rows
