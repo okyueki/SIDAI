@@ -57,7 +57,10 @@ def _orthanc_target_url(raw_url: str, port: int) -> str:
 
 
 class UptimeStateStore:
-    """Thread-safe SQLite store for uptime targets, in-place status, and pruned incidents."""
+    """Thread-safe SQLite store for uptime targets, in-place status, heartbeats, and pruned incidents."""
+
+    HEARTBEAT_RETENTION_PER_TARGET = 60
+    DEFAULT_HEARTBEAT_LIMIT = 28
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = Path(db_path)
@@ -119,6 +122,18 @@ class UptimeStateStore:
 
                 CREATE INDEX IF NOT EXISTS idx_uptime_incidents_started
                     ON uptime_incidents(started_at DESC);
+
+                CREATE TABLE IF NOT EXISTS uptime_heartbeats (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    target_id TEXT NOT NULL,
+                    ok INTEGER NOT NULL,
+                    latency_ms REAL,
+                    error TEXT,
+                    checked_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_uptime_heartbeats_target
+                    ON uptime_heartbeats(target_id, id DESC);
                 """
             )
 
@@ -170,6 +185,7 @@ class UptimeStateStore:
             for stale_id in existing_sys - active_ids:
                 conn.execute("DELETE FROM uptime_targets WHERE id = ?", (stale_id,))
                 conn.execute("DELETE FROM uptime_state WHERE target_id = ?", (stale_id,))
+                conn.execute("DELETE FROM uptime_heartbeats WHERE target_id = ?", (stale_id,))
 
             for tid, name, kind, target in candidates:
                 row = conn.execute(
@@ -214,22 +230,84 @@ class UptimeStateStore:
         LEFT JOIN uptime_state s ON s.target_id = t.id
     """
 
-    def list_targets(self, *, enabled_only: bool = False) -> list[dict[str, Any]]:
+    def _fetch_heartbeats_map(
+        self,
+        conn: sqlite3.Connection,
+        target_ids: list[str],
+        limit: int = DEFAULT_HEARTBEAT_LIMIT,
+    ) -> dict[str, list[dict[str, Any]]]:
+        if not target_ids:
+            return {}
+        safe_limit = max(1, min(self.HEARTBEAT_RETENTION_PER_TARGET, int(limit)))
+        placeholders = ",".join("?" for _ in target_ids)
+        rows = conn.execute(
+            f"""
+            SELECT target_id, ok, latency_ms, error, checked_at
+            FROM (
+                SELECT
+                    id, target_id, ok, latency_ms, error, checked_at,
+                    ROW_NUMBER() OVER (PARTITION BY target_id ORDER BY id DESC) AS rn
+                FROM uptime_heartbeats
+                WHERE target_id IN ({placeholders})
+            )
+            WHERE rn <= ?
+            ORDER BY target_id ASC, id ASC
+            """,
+            (*target_ids, safe_limit),
+        ).fetchall()
+        grouped: dict[str, list[dict[str, Any]]] = {tid: [] for tid in target_ids}
+        for row in rows:
+            grouped[row["target_id"]].append(
+                {
+                    "ok": bool(row["ok"]),
+                    "latency_ms": row["latency_ms"],
+                    "error": row["error"],
+                    "checked_at": row["checked_at"],
+                }
+            )
+        return grouped
+
+    def list_targets(
+        self,
+        *,
+        enabled_only: bool = False,
+        include_heartbeats: bool = True,
+        heartbeat_limit: int = DEFAULT_HEARTBEAT_LIMIT,
+    ) -> list[dict[str, Any]]:
         where = " WHERE t.enabled = 1" if enabled_only else ""
         query = f"{self._TARGET_SELECT}{where} ORDER BY t.is_system DESC, t.name ASC"
         with self._lock, self._connect() as conn:
             rows = conn.execute(query).fetchall()
-        return [self._row_to_target(row) for row in rows]
+            hb_map = (
+                self._fetch_heartbeats_map(
+                    conn,
+                    [str(row["id"]) for row in rows],
+                    limit=heartbeat_limit,
+                )
+                if include_heartbeats
+                else {}
+            )
+        return [
+            self._row_to_target(row, heartbeats=hb_map.get(str(row["id"]), []) if include_heartbeats else None)
+            for row in rows
+        ]
 
-    def get_target(self, target_id: str) -> dict[str, Any] | None:
+    def get_target(self, target_id: str, *, heartbeat_limit: int = DEFAULT_HEARTBEAT_LIMIT) -> dict[str, Any] | None:
         with self._lock, self._connect() as conn:
             row = conn.execute(f"{self._TARGET_SELECT} WHERE t.id = ?", (target_id,)).fetchone()
-        return self._row_to_target(row) if row is not None else None
+            if row is None:
+                return None
+            hb_map = self._fetch_heartbeats_map(conn, [target_id], limit=heartbeat_limit)
+        return self._row_to_target(row, heartbeats=hb_map.get(target_id, []))
 
     @staticmethod
-    def _row_to_target(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+    def _row_to_target(
+        row: sqlite3.Row | dict[str, Any],
+        *,
+        heartbeats: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         data = dict(row)
-        return {
+        result = {
             "id": data["id"],
             "name": data["name"],
             "kind": data["kind"],
@@ -249,6 +327,9 @@ class UptimeStateStore:
             "last_status_change_at": data["last_status_change_at"],
             "down_since": data["down_since"],
         }
+        if heartbeats is not None:
+            result["heartbeats"] = heartbeats
+        return result
 
     def create_custom_target(
         self,
@@ -377,6 +458,7 @@ class UptimeStateStore:
         with self._lock, self._connect() as conn:
             conn.execute("DELETE FROM uptime_targets WHERE id = ?", (target_id,))
             conn.execute("DELETE FROM uptime_state WHERE target_id = ?", (target_id,))
+            conn.execute("DELETE FROM uptime_heartbeats WHERE target_id = ?", (target_id,))
         return True
 
     def record_probe_result(
@@ -501,6 +583,26 @@ class UptimeStateStore:
                     new_change_at,
                     new_down_since,
                 ),
+            )
+            conn.execute(
+                """
+                INSERT INTO uptime_heartbeats (target_id, ok, latency_ms, error, checked_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (target_id, 1 if ok else 0, rounded_ms, clean_error if not ok else None, now_iso),
+            )
+            conn.execute(
+                """
+                DELETE FROM uptime_heartbeats
+                WHERE target_id = ?
+                  AND id NOT IN (
+                      SELECT id FROM uptime_heartbeats
+                      WHERE target_id = ?
+                      ORDER BY id DESC
+                      LIMIT ?
+                  )
+                """,
+                (target_id, target_id, self.HEARTBEAT_RETENTION_PER_TARGET),
             )
             return transition
 

@@ -9,6 +9,7 @@
     search: "",
     incScope: "all",
     meta: {},
+    refreshTimer: null,
   };
 
   async function apiJson(url, options = {}) {
@@ -73,6 +74,39 @@
   function buildHeartbeatBars(item, count = 16) {
     const bars = [];
     const st = statusInfo(item);
+    const history = Array.isArray(item.heartbeats) ? item.heartbeats : null;
+
+    if (history !== null) {
+      const slice = history.slice(-count);
+      const pad = Math.max(0, count - slice.length);
+      for (let i = 0; i < pad; i += 1) {
+        const cls = !item.enabled ? "kuma-beat is-off" : "kuma-beat";
+        const tip = !item.enabled ? "Monitor nonaktif" : "Belum ada data historis";
+        bars.push(`<span class="${cls}" title="${esc(tip)}"></span>`);
+      }
+      if (slice.length === 0 && item.enabled && st.cls === "is-wait" && bars.length > 0) {
+        bars[bars.length - 1] = `<span class="kuma-beat is-warn" title="Menunggu probe pertama"></span>`;
+      }
+      slice.forEach((hb) => {
+        const ts = formatTimestamp(hb.checked_at);
+        let cls = "kuma-beat";
+        let tip = ts;
+        if (!item.enabled) {
+          cls += " is-off";
+          tip = `${ts} · Monitor nonaktif`;
+        } else if (hb.ok) {
+          cls += " is-up";
+          const lat = typeof hb.latency_ms === "number" ? `${hb.latency_ms.toFixed(1)} ms` : "-";
+          tip = `${ts} · UP (${lat})`;
+        } else {
+          cls += " is-down";
+          tip = `${ts} · DOWN (${hb.error || "unreachable"})`;
+        }
+        bars.push(`<span class="${cls}" title="${esc(tip)}"></span>`);
+      });
+      return bars.join("");
+    }
+
     const fails = Math.max(0, Number(item.consecutive_failures || 0));
     for (let i = 0; i < count; i += 1) {
       const fromEnd = count - 1 - i;
@@ -84,14 +118,9 @@
       } else if (item.status === "DOWN") {
         cls += fromEnd < Math.max(1, Math.min(fails, count)) ? " is-down" : "";
         tip = fromEnd === 0 ? `DOWN (${item.last_error || "unreachable"})` : tip;
-      } else if (item.status === "UP") {
-        if (fromEnd === 0) {
-          cls += " is-up";
-          tip = `UP (${typeof item.last_latency_ms === "number" ? item.last_latency_ms.toFixed(1) + " ms" : "-"})`;
-        } else if (fromEnd < Math.min(count, 4)) {
-          cls += " is-up";
-          tip = "Sehat";
-        }
+      } else if (item.status === "UP" && fromEnd === 0) {
+        cls += " is-up";
+        tip = `UP (${typeof item.last_latency_ms === "number" ? item.last_latency_ms.toFixed(1) + " ms" : "-"})`;
       } else if (fromEnd === 0 && st.cls === "is-wait") {
         cls += " is-warn";
         tip = "Menunggu probe pertama";
@@ -521,11 +550,22 @@
     }
   }
 
+  function ensureAutoRefresh() {
+    if (state.refreshTimer) return;
+    state.refreshTimer = setInterval(() => {
+      if (document.hidden) return;
+      const hero = document.getElementById("kuma-hero");
+      if (!hero || hero.offsetParent === null) return;
+      void refreshUptimePage();
+    }, 15000);
+  }
+
   window.initUptimePage = async function initUptimePage() {
     if (!state.initialized) {
       state.initialized = true;
       bindEvents();
     }
+    ensureAutoRefresh();
     await refreshUptimePage();
   };
 })();
