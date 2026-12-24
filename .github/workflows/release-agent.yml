@@ -1,0 +1,82 @@
+name: Release SIDAI Agent (Windows)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: sidai-service/go.mod
+          cache-dependency-path: sidai-service/go.sum
+
+      - name: Test & vet Go agent
+        working-directory: sidai-service
+        run: |
+          go test ./...
+          go vet ./...
+
+      - name: Build sidai-service.exe
+        working-directory: sidai-service
+        shell: pwsh
+        run: |
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "dev" }
+          New-Item -ItemType Directory -Force -Path dist/release | Out-Null
+          go build -ldflags "-X main.version=$version" -o dist/release/sidai-service.exe ./cmd/rs-agent
+
+      - name: Build native sidai-tray.exe
+        shell: pwsh
+        run: |
+          $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /nologo /target:winexe /optimize+ `
+            /r:System.Windows.Forms.dll `
+            /r:System.Drawing.dll `
+            /r:System.ServiceProcess.dll `
+            /out:sidai-service/dist/release/sidai-tray.exe `
+            sidai-service/cmd/sidai-tray/SidaiTray.cs
+
+      - name: Compute SHA-256 and package ZIP
+        shell: pwsh
+        run: |
+          $dir = "sidai-service/dist/release"
+          $sums = Get-ChildItem "$dir/*.exe" | ForEach-Object {
+            $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          }
+          $sums | Set-Content -Path "$dir/SHA256SUMS.txt" -Encoding ASCII
+          Compress-Archive -Path "$dir/sidai-service.exe", "$dir/sidai-tray.exe", "$dir/SHA256SUMS.txt" `
+            -DestinationPath "sidai-service/dist/sidai-agent-windows.zip" -Force
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidai-agent-windows
+          path: |
+            sidai-service/dist/sidai-agent-windows.zip
+            sidai-service/dist/release/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            sidai-service/dist/sidai-agent-windows.zip
+            sidai-service/dist/release/sidai-service.exe
+            sidai-service/dist/release/sidai-tray.exe
+            sidai-service/dist/release/SHA256SUMS.txt
