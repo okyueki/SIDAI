@@ -47,8 +47,9 @@ jobs:
             /r:System.Windows.Forms.dll `
             /r:System.Drawing.dll `
             /r:System.ServiceProcess.dll `
-            /out:sidai-service/dist/release/sidai-tray.exe `
-            sidai-service/cmd/sidai-tray/SidaiTray.cs
+            /out:sidai-service\dist\release\sidai-tray.exe `
+            sidai-service\cmd\sidai-tray\SidaiTray.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Compute SHA-256 and package ZIP
         shell: pwsh
