@@ -487,14 +487,41 @@
     if (backdrop) backdrop.hidden = true;
   }
 
+  let handlingPopState = false;
+
+  function pagePath(key) {
+    return !key || key === "beranda" ? "/" : `/${key}`;
+  }
+
+  function currentPageFromUrl() {
+    const slug = (window.location.pathname || "/").replaceAll("/", "").trim().toLowerCase();
+    return slug && document.querySelector(`.nav-btn[data-page="${slug}"]`) ? slug : "beranda";
+  }
+
   function bindGlobal() {
     document.querySelectorAll(".nav-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const key = btn.getAttribute("data-page");
         if (key) {
+          const targetUrl = pagePath(key);
+          if (!handlingPopState && window.location.pathname !== targetUrl) {
+            window.history.pushState({ page: key }, "", targetUrl);
+          }
           requestAnimationFrame(() => animateActivePage(key));
         }
       });
+    });
+
+    window.addEventListener("popstate", () => {
+      const targetPage = currentPageFromUrl();
+      const targetBtn = document.querySelector(`.nav-btn[data-page="${targetPage}"]`);
+      if (!targetBtn) return;
+      handlingPopState = true;
+      try {
+        targetBtn.click();
+      } finally {
+        handlingPopState = false;
+      }
     });
 
     document.getElementById("sidai-qa-sync")?.addEventListener("click", () => void triggerSyncBpjs());
@@ -562,8 +589,21 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     bindGlobal();
-    void refreshBeranda();
-    animateBerandaEntrance();
+    const initialPage = currentPageFromUrl();
+    if (initialPage !== "beranda") {
+      const initialBtn = document.querySelector(`.nav-btn[data-page="${initialPage}"]`);
+      if (initialBtn) {
+        handlingPopState = true;
+        try {
+          initialBtn.click();
+        } finally {
+          handlingPopState = false;
+        }
+      }
+    } else {
+      void refreshBeranda();
+      animateBerandaEntrance();
+    }
     if (!berandaTimer) {
       berandaTimer = setInterval(() => {
         updateClock();

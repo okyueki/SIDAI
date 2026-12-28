@@ -281,7 +281,7 @@ def download_agent_installer_ps1(request: Request, key: str = Query("")) -> Resp
             "}",
             "if (-not (Get-Service -Name $svcName -ErrorAction SilentlyContinue)) {",
             "  $binArg = '\"' + $exePath + '\" -config \"' + $cfgPath + '\"'",
-            "  sc.exe create $svcName binPath= $binArg start= auto DisplayName= 'SIDAI Endpoint Agent' | Out-Null",
+            "  New-Service -Name $svcName -BinaryPathName $binArg -DisplayName 'SIDAI Endpoint Agent' -StartupType Automatic | Out-Null",
             "  sc.exe failure $svcName reset= 86400 actions= restart/5000/restart/15000/restart/60000 | Out-Null",
             "}",
             "Start-Service -Name $svcName",

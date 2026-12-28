@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
 
@@ -1295,6 +1296,25 @@ def create_app(
     fastapi_app.include_router(wa_router)
     fastapi_app.include_router(uptime_router)
     fastapi_app.include_router(analytics_router)
+
+    _spa_index = _STATIC_DIR / "index.html"
+    _spa_pages = (
+        "beranda", "monitor", "data", "analytics", "bpjs", "aplicares",
+        "satusehat", "mwl", "orthanc", "dbsync", "devices", "uptime",
+        "wareport", "diagnostics",
+    )
+
+    def _serve_spa_index() -> FileResponse:
+        return FileResponse(_spa_index, media_type="text/html; charset=utf-8")
+
+    for _slug in _spa_pages:
+        fastapi_app.add_api_route(
+            f"/{_slug}",
+            _serve_spa_index,
+            methods=["GET"],
+            include_in_schema=False,
+        )
+
     fastapi_app.frontend("/", directory=str(_STATIC_DIR), check_dir=False)
     return fastapi_app
 
