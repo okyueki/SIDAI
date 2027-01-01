@@ -229,6 +229,8 @@ class TicketingConfig:
     wa_group_jid: str = ""
     wa_send_enabled: bool = False
     wa_send_time: str = "17:00"
+    wa_pagi_time: str = "14:05"
+    wa_siang_time: str = "22:05"
 
     def to_db_config(self) -> DatabaseConfig:
         return DatabaseConfig(
@@ -546,6 +548,8 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
         ("SIDAI_TICKETING_WA_GROUP_JID", ticketing, "wa_group_jid", str),
         ("SIDAI_TICKETING_WA_SEND_ENABLED", ticketing, "wa_send_enabled", bool),
         ("SIDAI_TICKETING_WA_SEND_TIME", ticketing, "wa_send_time", str),
+        ("SIDAI_TICKETING_WA_PAGI_TIME", ticketing, "wa_pagi_time", str),
+        ("SIDAI_TICKETING_WA_SIANG_TIME", ticketing, "wa_siang_time", str),
         ("MJKN_EVOLUTION_ENABLED", evolution, "enabled", bool),
         ("MJKN_EVOLUTION_BASE_URL", evolution, "base_url", str),
         ("MJKN_EVOLUTION_API_KEY", evolution, "api_key", str),
@@ -677,7 +681,7 @@ _NON_SECRET_SERVICE_FIELDS: dict[str, tuple[str, ...]] = {
         "lookback_days",
     ),
     "db_sync": ("backup_timeout_seconds",),
-    "ticketing": ("connect_timeout", "include_internal_comments", "wa_group_jid", "wa_send_enabled", "wa_send_time"),
+    "ticketing": ("connect_timeout", "include_internal_comments", "wa_group_jid", "wa_send_enabled", "wa_pagi_time", "wa_siang_time"),
     "evolution": (
         "enabled",
         "instance_name",
@@ -892,7 +896,8 @@ def sanitize_config_for_display(config: AppConfig) -> dict[str, Any]:
             "wa_instance_name": config.ticketing.wa_instance_name,
             "wa_group_jid": config.ticketing.wa_group_jid,
             "wa_send_enabled": config.ticketing.wa_send_enabled,
-            "wa_send_time": config.ticketing.wa_send_time,
+            "wa_pagi_time": config.ticketing.wa_pagi_time,
+            "wa_siang_time": config.ticketing.wa_siang_time,
         },
         "evolution": {
             "enabled": config.evolution.enabled,

@@ -465,12 +465,23 @@ class TicketingService:
         )
         self._sched_thread.start()
 
+    @staticmethod
+    def _parse_hhmm(raw: str, fallback_min: int) -> int:
+        parts = (raw or "").strip().split(":")
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+            h, m = int(parts[0]), int(parts[1])
+            if 0 <= h <= 23 and 0 <= m <= 59:
+                return h * 60 + m
+        return fallback_min
+
     def _wa_scheduler_loop(self) -> None:
-        # 2 final recaps only (no reminders): Pagi (~14:05) and Siang (~22:05),
+        # 2 final recaps only (no reminders): Pagi & Siang from config,
         # each with a random 0..15 minute anti-ban jitter per day.
+        pagi_min = self._parse_hhmm(self.config.wa_pagi_time, 14 * 60 + 5)
+        siang_min = self._parse_hhmm(self.config.wa_siang_time, 22 * 60 + 5)
         schedule = (
-            (14 * 60 + 5, "pagi"),
-            (22 * 60 + 5, "siang"),
+            (pagi_min, "pagi"),
+            (siang_min, "siang"),
         )
         while not self._stop_event.wait(30):
             now = datetime.now()

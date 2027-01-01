@@ -85,7 +85,8 @@
     "wa_instance_name": "cobawa",
     "wa_group_jid": "",
     "wa_send_enabled": false,
-    "wa_send_time": "17:00"
+    "wa_pagi_time": "14:05",
+    "wa_siang_time": "22:05"
   },
   "evolution": {
     "enabled": false,
