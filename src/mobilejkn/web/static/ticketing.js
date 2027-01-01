@@ -231,7 +231,10 @@
       if (sel) {
         const groups = d.groups || [];
         sel.innerHTML = `<option value="">-- Pilih Grup (${esc(d.instance || "WA")}) --</option>` +
-          groups.map((g) => `<option value="${esc(g.jid)}"${g.jid === d.default_group_jid ? " selected" : ""}>${esc(g.subject)} (${g.size || 0})</option>`).join("");
+          groups.map((g) => `<option value="${esc(g.jid)}"${g.jid === d.default_group_jid ? " selected" : ""}>${esc(g.subject)} (${g.size || 0}) — ${esc(g.jid)}</option>`).join("");
+        if (sel.value && st) {
+          st.textContent = `JID grup terpilih: ${sel.value}`;
+        }
       }
       const msg = `${(d.groups || []).length} grup dimuat dari instance ${d.instance || "-"}.`;
       if (st) st.textContent = msg;
@@ -267,6 +270,10 @@
     document.getElementById("tkt-load-daily-btn")?.addEventListener("click", loadDaily);
     document.getElementById("tkt-load-monthly-btn")?.addEventListener("click", loadMonthly);
     document.getElementById("tkt-wa-groups-btn")?.addEventListener("click", loadWaGroups);
+    document.getElementById("tkt-wa-group")?.addEventListener("change", (ev) => {
+      const st = document.getElementById("tkt-conn-status");
+      if (st && ev.target.value) st.textContent = `JID grup (copy ke config.json → wa_group_jid): ${ev.target.value}`;
+    });
     document.getElementById("tkt-wa-send-btn")?.addEventListener("click", sendDailyWa);
 
     document.querySelectorAll("[data-tkt-tab]").forEach((btn) => {
