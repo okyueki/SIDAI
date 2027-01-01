@@ -12,6 +12,14 @@ type DesktopCapture struct {
 	ImageBytes []byte
 }
 
+func StreamDesktop(_ func(jpegBytes []byte) (stop bool, err error)) error {
+	return fmt.Errorf("desktop stream only supported on Windows")
+}
+
+func CaptureDesktop() (DesktopCapture, error) {
+	return captureDesktop()
+}
+
 func captureDesktop() (DesktopCapture, error) {
 	return DesktopCapture{}, fmt.Errorf("desktop capture only supported on Windows")
 }

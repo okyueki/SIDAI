@@ -27,6 +27,7 @@
   <script defer src="/sidai.js?v=1.3.0"></script>
   <script defer src="/auth.js?v=0.1.0"></script>
   <script defer src="/devices.js?v=0.1.0"></script>
+  <script defer src="/ticketing.js?v=0.1.0"></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Lewati ke konten utama</a>
@@ -110,6 +111,11 @@
           <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
           <span class="sidai-nav-label">Perangkat PC</span>
           <span class="sidai-nav-dot" data-nav-dot="devices"></span>
+        </button>
+        <button class="nav-btn" data-page="ticketing">
+          <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>
+          <span class="sidai-nav-label">Ticketing</span>
+          <span class="sidai-nav-dot" data-nav-dot="ticketing"></span>
         </button>
         <button class="nav-btn" data-page="uptime">
           <svg class="sidai-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
@@ -614,6 +620,7 @@
                   </div>
                   <div class="cfg-card-actions">
                     <button id="diag-db-btn" class="btn btn-sm" type="button">Test DB</button>
+                    <button id="diag-ticketing-btn" class="btn btn-sm" type="button">Test Ticketing</button>
                   </div>
                 </div>
                 <div class="cfg-form-grid">
@@ -2105,6 +2112,99 @@
             </div>
           </section>
 
+          <section id="page-ticketing" class="page" aria-label="Laporan Ticketing Read-Only">
+            <div class="card toolbar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <button type="button" class="tab-btn active" data-tkt-tab="daily">Harian</button>
+              <button type="button" class="tab-btn" data-tkt-tab="monthly">Bulanan</button>
+              <div class="spacer"></div>
+              <button id="tkt-test-btn" class="btn btn-sm" type="button">Test Koneksi DB Ticketing</button>
+              <span id="tkt-conn-status" class="hint" aria-live="polite">Read-only Portal Sifast DB (t.is_draft = 0).</span>
+            </div>
+
+            <div class="tkt-panel" data-tkt-panel="daily">
+              <div class="card toolbar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;">
+                <label for="tkt-date" class="hint">Tanggal</label>
+                <input id="tkt-date" type="date" aria-label="Tanggal laporan ticketing">
+                <button id="tkt-load-daily-btn" class="btn btn-primary btn-sm" type="button">Muat Harian</button>
+                <div class="spacer"></div>
+                <select id="tkt-wa-group" aria-label="Pilih grup WhatsApp" style="min-width:180px;">
+                  <option value="">-- Pilih Grup WA --</option>
+                </select>
+                <button id="tkt-wa-groups-btn" class="btn btn-sm" type="button">Muat Grup</button>
+                <button id="tkt-wa-send-btn" class="btn btn-sm" type="button">Kirim WA Sekarang</button>
+              </div>
+              <div class="orv-kpi-grid" style="margin:12px 0;">
+                <div class="orv-kpi-card is-info"><div class="orv-kpi-label">Tiket Dibuat</div><div id="tkt-d-created" class="orv-kpi-value mono">0</div></div>
+                <div class="orv-kpi-card is-info"><div class="orv-kpi-label">Tiket Aktif / Disentuh</div><div id="tkt-d-touched" class="orv-kpi-value mono">0</div></div>
+                <div class="orv-kpi-card is-warn"><div class="orv-kpi-label">Masih Terbuka</div><div id="tkt-d-open" class="orv-kpi-value mono">0</div></div>
+                <div class="orv-kpi-card is-ok"><div class="orv-kpi-label">Sudah Tertutup</div><div id="tkt-d-closed" class="orv-kpi-value mono">0</div></div>
+              </div>
+              <div class="card table-wrap" style="margin-bottom:12px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                  <h3 style="margin:0;">Jadwal Tim IT (Khanza) &times; Aktivitas Tiket</h3>
+                  <span id="tkt-d-sched-note" class="hint"></span>
+                </div>
+                <table>
+                  <thead><tr><th scope="col">Pegawai IT</th><th scope="col">Shift Hari Ini</th><th scope="col">Status</th><th scope="col">Tiket</th><th scope="col">Komentar</th><th scope="col">Aktivitas</th></tr></thead>
+                  <tbody id="tkt-d-sched-tbody"></tbody>
+                </table>
+              </div>
+              <div class="card table-wrap" style="margin-bottom:12px;">
+                <h3 style="margin:0 0 8px 0;">Kinerja Harian per Petugas</h3>
+                <table>
+                  <thead><tr><th scope="col">Petugas</th><th scope="col">Tiket Disentuh</th><th scope="col">Komentar</th><th scope="col">Terbuka</th><th scope="col">Tertutup</th><th scope="col">Resolusi</th></tr></thead>
+                  <tbody id="tkt-d-staff-tbody"></tbody>
+                </table>
+              </div>
+              <div class="card table-wrap" style="margin-bottom:12px;">
+                <h3 style="margin:0 0 8px 0;">Rekap Tiket Aktif Hari Ini (Plus Kolaborator)</h3>
+                <table>
+                  <thead><tr><th scope="col">No. Tiket</th><th scope="col">Judul / Dept</th><th scope="col">Status</th><th scope="col">Petugas</th><th scope="col">Ringkasan Komentar</th></tr></thead>
+                  <tbody id="tkt-d-tickets-tbody"></tbody>
+                </table>
+              </div>
+              <div class="card table-wrap">
+                <h3 style="margin:0 0 8px 0;">Log Aktivitas Harian</h3>
+                <table>
+                  <thead><tr><th scope="col">Waktu</th><th scope="col">No. Tiket</th><th scope="col">Pelaku</th><th scope="col">Aksi</th><th scope="col">Deskripsi</th></tr></thead>
+                  <tbody id="tkt-d-act-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="tkt-panel" data-tkt-panel="monthly" hidden>
+              <div class="card toolbar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;">
+                <label for="tkt-month" class="hint">Bulan</label>
+                <input id="tkt-month" type="month" aria-label="Bulan laporan ticketing">
+                <button id="tkt-load-monthly-btn" class="btn btn-primary btn-sm" type="button">Muat Bulanan</button>
+              </div>
+              <div class="orv-kpi-grid" style="margin:12px 0;">
+                <div class="orv-kpi-card is-info"><div class="orv-kpi-label">Total Tiket Bulan Ini</div><div id="tkt-m-total" class="orv-kpi-value mono">0</div></div>
+                <div class="orv-kpi-card is-warn"><div class="orv-kpi-label">Masih Terbuka</div><div id="tkt-m-open" class="orv-kpi-value mono">0</div></div>
+                <div class="orv-kpi-card is-ok"><div class="orv-kpi-label">Sudah Tertutup</div><div id="tkt-m-closed" class="orv-kpi-value mono">0</div></div>
+                <div class="orv-kpi-card is-ok"><div class="orv-kpi-label">Resolved</div><div id="tkt-m-resolved" class="orv-kpi-value mono">0</div></div>
+              </div>
+              <div class="card" style="margin-bottom:12px;">
+                <h3 style="margin:0 0 8px 0;">Grafik Tiket Dibuat per Hari</h3>
+                <div id="tkt-m-chart"></div>
+              </div>
+              <div class="card table-wrap" style="margin-bottom:12px;">
+                <h3 style="margin:0 0 8px 0;">Kinerja Bulanan per Petugas</h3>
+                <table>
+                  <thead><tr><th scope="col">Petugas</th><th scope="col">Tiket Disentuh</th><th scope="col">Komentar</th><th scope="col">Terbuka</th><th scope="col">Tertutup</th><th scope="col">Resolusi</th></tr></thead>
+                  <tbody id="tkt-m-staff-tbody"></tbody>
+                </table>
+              </div>
+              <div class="card table-wrap">
+                <h3 style="margin:0 0 8px 0;">Rincian Tiket per Hari</h3>
+                <table>
+                  <thead><tr><th scope="col">Tanggal</th><th scope="col">Dibuat</th><th scope="col">Terbuka</th><th scope="col">Tertutup</th><th scope="col">Resolved</th></tr></thead>
+                  <tbody id="tkt-m-days-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
           <section id="page-devices" class="page" aria-label="Perangkat PC Klien">
             <div class="orv-kpi-grid" style="margin-bottom:14px;">
               <div class="orv-kpi-card is-info">
@@ -2130,7 +2230,7 @@
             </div>
 
             <div class="card toolbar dev-toolbar">
-              <input id="dev-search" type="text" placeholder="Cari nama PC, ruang, atau IP..." aria-label="Cari perangkat PC" style="min-width:220px;flex:1;max-width:340px;">
+              <input id="dev-search" type="text" placeholder="Cari nama/pemilik, ruang, IP, atau MAC..." aria-label="Cari perangkat PC" style="min-width:220px;flex:1;max-width:340px;">
               <div class="dev-filter-tabs" role="tablist" aria-label="Filter perangkat">
                 <button type="button" class="btn btn-sm active" data-dev-filter="all">Semua</button>
                 <button type="button" class="btn btn-sm" data-dev-filter="online">Online</button>
@@ -2175,6 +2275,27 @@
                   </div>
 
                   <div class="dev-tab-panel" data-dev-panel="summary">
+                    <form id="dev-edit-form" class="dev-edit-form auth-admin-only">
+                      <div class="form-field">
+                        <label for="dev-edit-label">Label / Milik Siapa (Tag)</label>
+                        <input id="dev-edit-label" type="text" maxlength="120" placeholder="Mis. Poli Anak - dr. Budi">
+                      </div>
+                      <div class="form-field">
+                        <label for="dev-edit-room">Ruangan</label>
+                        <input id="dev-edit-room" type="text" maxlength="80" placeholder="Poli Anak">
+                      </div>
+                      <label class="dev-check-label">
+                        <input id="dev-edit-critical" type="checkbox">
+                        <span>Tandai PC Kritis</span>
+                      </label>
+                      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                        <button class="btn btn-primary btn-sm" type="submit">Simpan</button>
+                        <button id="dev-restart-btn" class="btn btn-sm dev-kill-btn" type="button">Restart PC</button>
+                        <button id="dev-restore-btn" class="btn btn-sm" type="button" hidden>Pulihkan</button>
+                        <button id="dev-revoke-btn" class="btn btn-sm" type="button">Cabut Akses</button>
+                        <button id="dev-hard-del-btn" class="btn btn-sm" type="button">Hapus Permanen</button>
+                      </div>
+                    </form>
                     <div class="dev-chart-head">
                       <span class="hint">Metrik Real-Time &amp; Historis (agregat 1 menit)</span>
                       <select id="dev-metrics-hours" aria-label="Rentang grafik">
@@ -2216,26 +2337,6 @@
                       <div id="dev-gauges" class="dev-gauges"></div>
                     </div>
                     <div id="dev-hw-grid" class="dev-info-grid"></div>
-                    <form id="dev-edit-form" class="dev-edit-form auth-admin-only">
-                      <div class="form-field">
-                        <label for="dev-edit-label">Label Tampilan</label>
-                        <input id="dev-edit-label" type="text" maxlength="120" placeholder="PC Poli Anak 1">
-                      </div>
-                      <div class="form-field">
-                        <label for="dev-edit-room">Ruangan</label>
-                        <input id="dev-edit-room" type="text" maxlength="80" placeholder="Poli Anak">
-                      </div>
-                      <label class="dev-check-label">
-                        <input id="dev-edit-critical" type="checkbox">
-                        <span>Tandai PC Kritis</span>
-                      </label>
-                      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                        <button class="btn btn-primary btn-sm" type="submit">Simpan</button>
-                        <button id="dev-restore-btn" class="btn btn-sm" type="button" hidden>Pulihkan</button>
-                        <button id="dev-revoke-btn" class="btn btn-sm" type="button">Cabut Akses</button>
-                        <button id="dev-hard-del-btn" class="btn btn-sm" type="button">Hapus Permanen</button>
-                      </div>
-                    </form>
                   </div>
 
                   <div class="dev-tab-panel" data-dev-panel="software" hidden>

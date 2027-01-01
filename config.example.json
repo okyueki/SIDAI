@@ -73,6 +73,20 @@
     "allowed_db_hosts": "",
     "backup_timeout_seconds": 3600
   },
+  "ticketing": {
+    "enabled": false,
+    "host": "localhost",
+    "port": 3306,
+    "database": "portal_sifast",
+    "user": "readonly_user",
+    "password": "",
+    "connect_timeout": 10,
+    "include_internal_comments": true,
+    "wa_instance_name": "cobawa",
+    "wa_group_jid": "",
+    "wa_send_enabled": false,
+    "wa_send_time": "17:00"
+  },
   "evolution": {
     "enabled": false,
     "base_url": "http://evolution-api:8080",

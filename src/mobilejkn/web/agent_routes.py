@@ -2,21 +2,90 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
 from pathlib import Path
 import secrets
+import threading
+import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from mobilejkn.services.agent_store import AgentError, AgentStore
 from mobilejkn.web.auth_routes import _client_ip, audit_event, require_admin
 
 agent_router = APIRouter(tags=["agent"])
+
+_MAX_SCREEN_FRAME_BYTES = 2 * 1024 * 1024
+
+
+class _StreamSlot:
+    __slots__ = ("viewers", "seq", "frame", "updated_at")
+
+    def __init__(self) -> None:
+        self.viewers = 0
+        self.seq = 0
+        self.frame: bytes | None = None
+        self.updated_at = 0.0
+
+
+class _ScreenRelay:
+    """Zero-disk in-memory JPEG frame relay for MJPEG live screen viewing."""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._slots: dict[int, _StreamSlot] = {}
+
+    def start_viewer(self, device_id: int) -> bool:
+        with self._cond:
+            slot = self._slots.setdefault(device_id, _StreamSlot())
+            is_first = slot.viewers == 0
+            slot.viewers += 1
+            return is_first
+
+    def stop_viewer(self, device_id: int) -> None:
+        with self._cond:
+            slot = self._slots.get(device_id)
+            if slot is None:
+                return
+            slot.viewers = max(0, slot.viewers - 1)
+            if slot.viewers == 0:
+                slot.frame = None
+                self._slots.pop(device_id, None)
+            self._cond.notify_all()
+
+    def publish(self, device_id: int, jpeg_bytes: bytes) -> bool:
+        with self._cond:
+            slot = self._slots.get(device_id)
+            if slot is None or slot.viewers <= 0:
+                return False
+            slot.seq += 1
+            slot.frame = jpeg_bytes
+            slot.updated_at = time.monotonic()
+            self._cond.notify_all()
+            return True
+
+    def wait_frame(self, device_id: int, last_seq: int, timeout: float = 1.0) -> tuple[int, bytes | None]:
+        with self._cond:
+            slot = self._slots.get(device_id)
+            if slot is None:
+                return last_seq, None
+            if slot.seq <= last_seq:
+                self._cond.wait(timeout=timeout)
+                slot = self._slots.get(device_id)
+                if slot is None:
+                    return last_seq, None
+            if slot.seq > last_seq and slot.frame:
+                return slot.seq, slot.frame
+            return slot.seq, None
+
+
+_screen_relay = _ScreenRelay()
 
 
 class CommandResultIn(BaseModel):
@@ -505,6 +574,9 @@ def devices_queue_command(device_id: int, body: DeviceCommandIn, request: Reques
     elif cmd["type"] == "kill_pid":
         action = "agent.kill_pid"
         detail = f"pid={payload.get('pid')}, exe={payload.get('exe') or '-'}, command_id={cmd['id']}"
+    elif cmd["type"] == "restart_pc":
+        action = "agent.restart_pc"
+        detail = f"type=restart_pc, command_id={cmd['id']}"
     else:
         action = "agent.command_queue"
         detail = f"type={cmd['type']}, command_id={cmd['id']}"
@@ -514,6 +586,69 @@ def devices_queue_command(device_id: int, body: DeviceCommandIn, request: Reques
         target=f"device:{device_id}",
         detail=detail,
     )
+    return {"command": cmd}
+
+
+@agent_router.post("/api/agent/screen/frame")
+async def agent_screen_frame(request: Request) -> Any:
+    cfg = request.app.state.agent_config
+    if not cfg.enabled:
+        return _err_response(503, "agent_disabled", "Endpoint agent receiver dinonaktifkan.")
+    try:
+        dev_id = _get_store(request).authenticate_device_id(_extract_bearer(request))
+    except AgentError as exc:
+        return _err_response(exc.status_code, exc.code, str(exc))
+    raw = await request.body()
+    if not raw or len(raw) > _MAX_SCREEN_FRAME_BYTES:
+        return _err_response(400, "invalid_frame", "Ukuran frame JPEG tidak valid.")
+    keep_streaming = _screen_relay.publish(dev_id, raw)
+    return _ok_envelope({"stop": not keep_streaming})
+
+
+@agent_router.get("/api/devices/{device_id}/screen.mjpeg")
+async def devices_screen_mjpeg(device_id: int, request: Request) -> StreamingResponse:
+    require_admin(request)
+    store = _get_store(request)
+    if store.get_device(device_id) is None:
+        raise HTTPException(status_code=404, detail="Perangkat tidak ditemukan.")
+    audit_event(request, "agent.screen_view", target=f"device:{device_id}", detail="stream=mjpeg")
+
+    if _screen_relay.start_viewer(device_id):
+        try:
+            store.queue_command(device_id, command_type="stream_screen", payload={})
+        except AgentError as exc:
+            _screen_relay.stop_viewer(device_id)
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    async def _gen():
+        last_seq = 0
+        try:
+            while not await request.is_disconnected():
+                last_seq, frame = await asyncio.to_thread(
+                    _screen_relay.wait_frame, device_id, last_seq, 1.0
+                )
+                if frame is not None:
+                    yield (
+                        b"--sidai\r\n"
+                        b"Content-Type: image/jpeg\r\n"
+                        b"Content-Length: " + str(len(frame)).encode("ascii") + b"\r\n\r\n"
+                        + frame + b"\r\n"
+                    )
+        finally:
+            _screen_relay.stop_viewer(device_id)
+
+    return StreamingResponse(
+        _gen(),
+        media_type="multipart/x-mixed-replace; boundary=sidai",
+        headers={"Cache-Control": "no-store, no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@agent_router.get("/api/devices/{device_id}/commands/{command_id}")
+def devices_get_command(device_id: int, command_id: int, request: Request) -> dict[str, Any]:
+    cmd = _get_store(request).get_command(device_id, command_id)
+    if cmd is None:
+        raise HTTPException(status_code=404, detail="Command tidak ditemukan.")
     return {"command": cmd}
 
 

@@ -6,6 +6,7 @@ type ProcessEntry struct {
 	Path       string  `json:"path,omitempty"`
 	User       string  `json:"user,omitempty"`
 	CPUPercent float64 `json:"cpu_percent,omitempty"`
+	MemoryMB   float64 `json:"memory_mb,omitempty"`
 }
 
 type SuspiciousProcess struct {

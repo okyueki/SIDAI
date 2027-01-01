@@ -179,6 +179,7 @@ class EvolutionClient:
         *,
         delay_ms: int = 0,
         link_preview: bool = False,
+        mentioned: list[str] | None = None,
     ) -> Any:
         """Send a text message via Evolution API v2."""
         inst = self._instance_path()
@@ -189,4 +190,6 @@ class EvolutionClient:
         }
         if delay_ms > 0:
             body["delay"] = int(delay_ms)
+        if mentioned:
+            body["mentioned"] = list(mentioned)
         return self._request("POST", f"/message/sendText/{inst}", json_body=body)

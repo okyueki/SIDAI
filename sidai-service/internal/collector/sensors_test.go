@@ -17,3 +17,26 @@ func TestKelvinTenthsToCelsius(t *testing.T) {
 		t.Fatalf("kelvinTenthsToCelsius(0) = %v, want ~-273.15", got)
 	}
 }
+
+func TestNormalizeLHMSensor(t *testing.T) {
+	t.Parallel()
+
+	r, ok := normalizeLHMSensor("CPU Package", "Temperature", 64.26)
+	if !ok || r.Kind != "temperature" || r.TemperatureC != 64.3 {
+		t.Fatalf("unexpected temp reading: ok=%v reading=%+v", ok, r)
+	}
+
+	if _, ok := normalizeLHMSensor("Bad", "Temperature", 200); ok {
+		t.Fatalf("expected out-of-range temperature to be rejected")
+	}
+
+	// 0 RPM must be kept so dead fans are visible in SIDAI dashboard.
+	f0, ok := normalizeLHMSensor("CPU Fan", "Fan", 0)
+	if !ok || f0.Kind != "fan" || f0.RPM != 0 {
+		t.Fatalf("expected 0 RPM fan reading to be kept: ok=%v reading=%+v", ok, f0)
+	}
+
+	if _, ok := normalizeLHMSensor("Bad Fan", "Fan", -10); ok {
+		t.Fatalf("expected negative RPM to be rejected")
+	}
+}

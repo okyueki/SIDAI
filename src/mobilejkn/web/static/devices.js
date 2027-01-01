@@ -126,6 +126,9 @@
         const isSel = d.id === selectedId;
         const critBadge = d.is_critical ? `<span class="pill pill-err" style="font-size:10px;">KRITIS</span>` : "";
         const conflictBadge = d.identity_conflict ? `<span class="pill pill-warn" style="font-size:10px;">KONFLIK</span>` : "";
+        const hostNote = d.display_label && d.hostname && d.display_label !== d.hostname
+          ? ` &bull; ${esc(d.hostname)}`
+          : "";
         return `
           <button type="button" class="dev-row ${isSel ? "active" : ""}" data-dev-id="${d.id}">
             <div class="dev-row-top">
@@ -133,7 +136,8 @@
               <strong class="dev-row-name">${esc(d.display_label)}</strong>
               ${critBadge} ${conflictBadge}
             </div>
-            <div class="dev-row-meta mono">${esc(d.room || "-")} &bull; ${esc(d.ip_address || "-")}</div>
+            <div class="dev-row-meta mono">${esc(d.room || "-")}${hostNote}</div>
+            <div class="dev-row-meta mono">${esc(d.ip_address || "-")} &bull; ${esc(d.mac_address || "-")}</div>
             <div class="dev-bars">
               <span title="CPU ${d.cpu_percent}%">CPU <i class="dev-bar"><b class="${barClass(d.cpu_percent)}" style="width:${Math.min(100, d.cpu_percent)}%"></b></i></span>
               <span title="RAM ${d.ram_percent}%">RAM <i class="dev-bar"><b class="${barClass(d.ram_percent)}" style="width:${Math.min(100, d.ram_percent)}%"></b></i></span>
@@ -355,10 +359,24 @@
       ${usbDevs.map((u) => `<div class="dev-kv"><strong>${esc(u.name)}</strong> <span class="hint mono">${esc(u.kind || "-")}</span></div>`).join("") || `<span class="hint">Tidak ada perangkat USB tercatat.</span>`}
     `;
 
-    const sensors = (d.sensors || {}).readings || [];
+    const sensorsObj = d.sensors || {};
+    const sensors = sensorsObj.readings || [];
+    const srcMap = { lhm: "LHM", ohm: "OHM", acpi: "ACPI" };
+    const srcBadge = sensorsObj.source
+      ? `<div class="hint" style="margin-bottom:6px;">Sumber sensor: <span class="pill ${sensorsObj.source === "acpi" ? "pill-warn" : "pill-ok"}">${esc(srcMap[sensorsObj.source] || sensorsObj.source.toUpperCase())}</span></div>`
+      : "";
     document.getElementById("dev-sensor-list").innerHTML = sensors.length
-      ? sensors.map((r) => `<div class="dev-kv"><strong>${esc(r.name)}</strong> <span class="mono">${r.temperature_c} &deg;C</span></div>`).join("")
-      : `<span class="hint">${esc((d.sensors || {}).note || "Sensor suhu tidak didukung / kosong.")}</span>`;
+      ? srcBadge + sensors.map((r) => {
+          if (r.kind === "fan") {
+            const rpm = Number(r.rpm || 0);
+            const warn = rpm === 0 ? ` <span class="pill pill-err">FAN MATI</span>` : "";
+            return `<div class="dev-kv"><strong>${esc(r.name)}</strong> <span class="mono">${rpm} RPM</span>${warn}</div>`;
+          }
+          const temp = Number(r.temperature_c || 0);
+          const hot = temp >= 85 ? ` <span class="pill pill-err">PANAS</span>` : temp >= 75 ? ` <span class="pill pill-warn">HANGAT</span>` : "";
+          return `<div class="dev-kv"><strong>${esc(r.name)}</strong> <span class="mono">${temp} &deg;C</span>${hot}</div>`;
+        }).join("")
+      : `<span class="hint">${esc(sensorsObj.note || "Sensor suhu tidak didukung / kosong.")}</span>`;
 
     const susp = d.suspicious_processes || [];
     const canKill = !window.SIDAI_USER || window.SIDAI_USER.role === "admin_it";
@@ -394,14 +412,17 @@
               if (c.result && c.type === "capture_desktop" && c.result.width) {
                 preview = `<div class="hint mono">Snapshot JPEG ${c.result.width}&times;${c.result.height} (${Math.round((c.result.size_bytes || 0) / 1024)} KB)</div>`;
               } else if (c.result && c.type === "list_processes" && Array.isArray(c.result.processes)) {
-                const rows = c.result.processes.slice(0, 80).map((p) => {
+                const procs = c.result.processes;
+                const rows = procs.map((p) => {
                   const killBtn = canKill
                     ? `<button class="btn btn-sm dev-kill-btn" type="button" data-kill-pid="${Number(p.pid)}" data-kill-exe="${esc(p.exe || "")}">Kill</button>`
                     : "";
                   const cpuTxt = p.cpu_percent ? `${Number(p.cpu_percent).toFixed(1)}%` : "-";
-                  return `<tr><td class="mono">${Number(p.pid)}</td><td class="mono"><strong>${esc(p.exe || "-")}</strong></td><td class="mono hint">${cpuTxt}</td><td class="hint">${esc(p.user || "-")}</td><td>${killBtn}</td></tr>`;
+                  const memTxt = p.memory_mb ? `${Number(p.memory_mb).toFixed(1)} MB` : "-";
+                  const hay = `${p.pid} ${p.exe || ""} ${p.user || ""}`.toLowerCase();
+                  return `<tr data-proc-hay="${esc(hay)}"><td class="mono">${Number(p.pid)}</td><td class="mono"><strong>${esc(p.exe || "-")}</strong></td><td class="mono hint">${cpuTxt}</td><td class="mono hint">${memTxt}</td><td class="hint">${esc(p.user || "-")}</td><td>${killBtn}</td></tr>`;
                 }).join("");
-                preview = `<div class="table-wrap small-table" style="margin-top:8px;max-height:300px;overflow:auto;"><table><thead><tr><th scope="col">PID</th><th scope="col">Nama Exe</th><th scope="col">CPU</th><th scope="col">User</th><th scope="col">Aksi</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+                preview = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap;"><input type="text" class="dev-proc-filter" placeholder="Cari proses (nama exe, PID, user)..." aria-label="Filter daftar proses" style="flex:1;min-width:180px;"><span class="hint mono">${procs.length} proses</span></div><div class="table-wrap small-table" style="margin-top:6px;max-height:380px;overflow:auto;"><table><thead><tr><th scope="col">PID</th><th scope="col">Nama Exe</th><th scope="col">CPU</th><th scope="col">RAM</th><th scope="col">User</th><th scope="col">Aksi</th></tr></thead><tbody>${rows}</tbody></table></div>`;
               } else if (c.result) {
                 preview = `<pre class="dev-cmd-pre">${esc(JSON.stringify(c.result, null, 2).slice(0, 1200))}</pre>`;
               }
@@ -411,6 +432,16 @@
         : `<span class="hint">Belum ada riwayat command.</span>`;
       cmdHost.querySelectorAll("[data-kill-pid]").forEach((btn) => {
         btn.addEventListener("click", () => killProcess(Number(btn.dataset.killPid), btn.dataset.killExe || ""));
+      });
+      cmdHost.querySelectorAll(".dev-proc-filter").forEach((inp) => {
+        inp.addEventListener("input", () => {
+          const q = inp.value.trim().toLowerCase();
+          const tbl = inp.closest(".dev-cmd-item")?.querySelector("tbody");
+          if (!tbl) return;
+          tbl.querySelectorAll("tr").forEach((tr) => {
+            tr.hidden = Boolean(q && !(tr.dataset.procHay || "").includes(q));
+          });
+        });
       });
     }
   }
@@ -519,6 +550,22 @@
       loadOverviewAndList();
     });
 
+    document.getElementById("dev-restart-btn")?.addEventListener("click", async () => {
+      if (!selectedId) return;
+      const dev = devices.find((d) => d.id === selectedId);
+      const name = dev ? dev.display_label || dev.hostname : `PC #${selectedId}`;
+      if (!window.confirm(`Restart jarak jauh ${name} sekarang?\nKomputer akan restart dalam 10 detik. Aksi ini tercatat di Audit Trail.`)) return;
+      const r = await fetch(`/api/devices/${selectedId}/commands`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "restart_pc", payload: {} }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) return toast(data.detail || "Gagal mengirim perintah restart_pc.", "error");
+      toast(`Perintah restart dikirim ke ${name} (countdown 10 detik).`, "success");
+      loadDetail(selectedId, true);
+    });
+
     document.getElementById("dev-revoke-btn")?.addEventListener("click", async () => {
       if (!selectedId) return;
       if (!window.confirm("Cabut akses perangkat ini? Agent tidak akan bisa mengirim heartbeat lagi (bisa dipulihkan di tab Dicabut).")) return;
@@ -563,92 +610,51 @@
       loadDetail(selectedId, true);
     });
 
-    // On-demand lightweight desktop snapshot / live view (0% CPU when modal closed).
+    // Zero-disk MJPEG live screen stream (ala Radmin): 0% CPU when modal is closed.
     const scrModal = document.getElementById("dev-screen-modal");
     const scrImg = document.getElementById("dev-screen-img");
     const scrStatus = document.getElementById("dev-screen-status");
     const scrMeta = document.getElementById("dev-screen-meta");
     const scrLive = document.getElementById("dev-screen-live");
     const scrDl = document.getElementById("dev-screen-dl");
-    let scrPollTimer = null;
-    let scrLiveTimer = null;
-    let scrBusy = false;
 
-    const stopScreenTimers = () => {
-      if (scrPollTimer) { clearInterval(scrPollTimer); scrPollTimer = null; }
-      if (scrLiveTimer) { clearTimeout(scrLiveTimer); scrLiveTimer = null; }
-      scrBusy = false;
-    };
     const closeScreen = () => {
-      stopScreenTimers();
-      if (scrLive) scrLive.checked = false;
+      if (scrImg) {
+        scrImg.src = "";
+        scrImg.hidden = true;
+      }
       scrModal?.classList.add("hidden");
     };
-    const requestScreenCapture = async () => {
-      if (!selectedId || scrBusy || scrModal?.classList.contains("hidden")) return;
-      scrBusy = true;
-      scrMeta.textContent = "Mengirim permintaan capture_desktop ke agent...";
-      const r = await fetch(`/api/devices/${selectedId}/commands`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "capture_desktop", payload: {} }),
-      });
-      if (!r.ok) {
-        scrBusy = false;
-        scrMeta.textContent = "Gagal mengirim permintaan capture_desktop.";
-        return;
-      }
-      const cmdId = (await r.json()).command.id;
-      let tries = 0;
-      if (scrPollTimer) clearInterval(scrPollTimer);
-      scrPollTimer = setInterval(async () => {
-        tries += 1;
-        if (scrModal?.classList.contains("hidden") || tries > 22) {
-          stopScreenTimers();
-          if (tries > 22) scrMeta.textContent = "Timeout menunggu snapshot dari agent (>44 detik).";
-          return;
-        }
-        const cr = await fetch(`/api/devices/${selectedId}/commands?limit=10`, { credentials: "same-origin" });
-        if (!cr.ok) return;
-        const found = ((await cr.json()).commands || []).find((c) => c.id === cmdId);
-        if (!found) return;
-        if (found.status === "completed" && found.result && found.result.image_base64) {
-          clearInterval(scrPollTimer);
-          scrPollTimer = null;
-          scrBusy = false;
-          const src = `data:image/jpeg;base64,${found.result.image_base64}`;
-          scrImg.src = src;
-          scrImg.hidden = false;
-          scrStatus.hidden = true;
-          scrDl.href = src;
-          scrDl.download = `screen-pc-${selectedId}.jpg`;
-          scrDl.hidden = false;
-          const kb = Math.round((found.result.size_bytes || 0) / 1024);
-          scrMeta.textContent = `${found.result.width || "-"}x${found.result.height || "-"} • ${kb} KB • ${fmtTime(found.completed_at)}`;
-          if (scrLive?.checked && !scrModal?.classList.contains("hidden")) {
-            scrLiveTimer = setTimeout(requestScreenCapture, 3000);
-          }
-        } else if (found.status === "failed" || found.status === "expired") {
-          stopScreenTimers();
-          scrMeta.textContent = `Gagal: ${found.error_message || found.status}`;
-        }
-      }, 2000);
+    const openScreenStream = () => {
+      if (!selectedId || scrModal?.classList.contains("hidden")) return;
+      scrStatus.hidden = false;
+      scrStatus.textContent = "Menghubungkan stream langsung ke layar PC (tanpa simpan di server)...";
+      scrImg.hidden = true;
+      if (scrDl) scrDl.hidden = true;
+      scrMeta.textContent = "Menunggu frame pertama dari agent (maks. 10 detik)...";
+      scrImg.onload = () => {
+        scrStatus.hidden = true;
+        scrImg.hidden = false;
+        scrMeta.textContent = `Live MJPEG • ${scrImg.naturalWidth || "-"}x${scrImg.naturalHeight || "-"} • RAM only`;
+      };
+      scrImg.onerror = () => {
+        scrMeta.textContent = "Stream terputus atau gagal memuat.";
+      };
+      scrImg.src = `/api/devices/${selectedId}/screen.mjpeg?t=${Date.now()}`;
     };
 
     document.getElementById("dev-screen-btn")?.addEventListener("click", () => {
       if (!selectedId) return;
       const dev = devices.find((d) => d.id === selectedId);
       document.getElementById("dev-screen-title").textContent = `Lihat Layar — ${dev ? dev.display_label : selectedId}`;
-      scrImg.hidden = true;
-      scrStatus.hidden = false;
-      scrDl.hidden = true;
+      if (scrLive) scrLive.checked = true;
       scrModal?.classList.remove("hidden");
-      requestScreenCapture();
+      openScreenStream();
     });
-    document.getElementById("dev-screen-snap-btn")?.addEventListener("click", requestScreenCapture);
+    document.getElementById("dev-screen-snap-btn")?.addEventListener("click", openScreenStream);
     scrLive?.addEventListener("change", () => {
-      if (scrLive.checked && !scrBusy) requestScreenCapture();
-      else if (!scrLive.checked && scrLiveTimer) { clearTimeout(scrLiveTimer); scrLiveTimer = null; }
+      if (scrLive.checked) openScreenStream();
+      else if (scrImg) scrImg.src = "";
     });
     document.getElementById("dev-screen-close-top")?.addEventListener("click", closeScreen);
     document.getElementById("dev-screen-close-btn")?.addEventListener("click", closeScreen);

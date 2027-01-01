@@ -42,13 +42,51 @@ def get_uptime_status(request: Request) -> dict[str, Any]:
     snap = runner.uptime_store.get_status_snapshot()
     cfg = runner.config
     runner_snap = runner.get_snapshot()
+    targets = list(snap["targets"])
+    summary = dict(snap["summary"])
+
+    # Mirror critical endpoint agents (heartbeat-based, 0 extra ping load) into Uptime Monitor.
+    agent_store = getattr(request.app.state, "agent_store", None)
+    if agent_store is not None:
+        crit_devices = agent_store.list_devices(critical="1")
+        for d in crit_devices:
+            is_up = bool(d.get("online"))
+            room = str(d.get("room") or "").strip()
+            label = str(d.get("display_label") or d.get("hostname") or f"PC-{d['id']}")
+            targets.append(
+                {
+                    "id": f"agent:{d['id']}",
+                    "name": f"{label} ({room})" if room else label,
+                    "kind": "agent",
+                    "target": f"{d.get('ip_address') or '-'} • {d.get('mac_address') or '-'}",
+                    "interval_seconds": 10,
+                    "timeout_seconds": 45,
+                    "failure_threshold": 1,
+                    "enabled": True,
+                    "is_system": True,
+                    "status": "UP" if is_up else "DOWN",
+                    "consecutive_failures": 0 if is_up else 1,
+                    "last_checked_at": d.get("last_seen_at"),
+                    "last_latency_ms": d.get("latency_ms", 0),
+                    "last_error": "" if is_up else "Heartbeat terputus (>45 detik)",
+                    "last_status_change_at": d.get("last_seen_at"),
+                    "down_since": None if is_up else d.get("last_seen_at"),
+                    "heartbeats": [],
+                }
+            )
+            summary["total"] = int(summary.get("total", 0)) + 1
+            if is_up:
+                summary["up"] = int(summary.get("up", 0)) + 1
+            else:
+                summary["down"] = int(summary.get("down", 0)) + 1
+
     return {
         "uptime_enabled": cfg.uptime.enabled,
         "bot_enabled": cfg.telegram.bot_enabled,
         "has_bot_token": bool(cfg.telegram.bot_token.strip()),
         "uptime_running": runner_snap.get("uptime_running", False),
-        "summary": snap["summary"],
-        "targets": snap["targets"],
+        "summary": summary,
+        "targets": targets,
     }
 
 

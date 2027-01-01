@@ -17,7 +17,7 @@ from typing import Any
 
 from mobilejkn.auth.store import _dict_factory, _hash_token as _hash_key, _iso_utc, _parse_iso, _utc_now
 
-ALLOWED_COMMAND_TYPES = frozenset({"list_processes", "capture_desktop", "kill_pid"})
+ALLOWED_COMMAND_TYPES = frozenset({"list_processes", "capture_desktop", "stream_screen", "kill_pid", "restart_pc"})
 ONLINE_THRESHOLD_SECONDS = 45
 COMMAND_TTL_SECONDS = 300
 _PRUNE_INTERVAL_SECONDS = 3600
@@ -460,6 +460,11 @@ class AgentStore:
                 "api_key": new_api_key,
             }
 
+    def authenticate_device_id(self, raw_api_key: str) -> int:
+        with self._lock:
+            dev = self._authenticate_device_locked(raw_api_key)
+            return int(dev["id"])
+
     def _authenticate_device_locked(self, raw_api_key: str) -> dict[str, Any]:
         if not raw_api_key:
             raise AgentError("unauthorized", "Header Authorization: Bearer <api_key> wajib diisi.", status_code=401)
@@ -651,7 +656,7 @@ class AgentStore:
             self._expire_stale_commands_locked(now_dt)
             cmd_rows = self._conn.execute(
                 """
-                SELECT * FROM device_commands
+                SELECT id, type, payload_json FROM device_commands
                 WHERE device_id = ? AND status = 'pending'
                 ORDER BY id ASC LIMIT 10
                 """,
@@ -695,13 +700,14 @@ class AgentStore:
             clean_status = "failed"
         res_obj = result if isinstance(result, dict) else {}
         err_msg = str(res_obj.get("error") or "")[:500] if clean_status == "failed" else ""
+        res_json = _json_dumps(res_obj, "{}")
         now = _iso_utc(_utc_now())
 
         with self._lock:
             dev = self._authenticate_device_locked(raw_api_key)
             dev_id = int(dev["id"])
             crow = self._conn.execute(
-                "SELECT * FROM device_commands WHERE id = ?",
+                "SELECT device_id, status FROM device_commands WHERE id = ?",
                 (int(command_id),),
             ).fetchone()
             if not crow:
@@ -710,7 +716,7 @@ class AgentStore:
                 raise AgentError("forbidden", "Command bukan milik perangkat ini.", status_code=403)
             # Idempotent: ignore duplicate results for already-finalized commands.
             if str(crow["status"]) in {"completed", "failed"}:
-                return {"command_id": int(crow["id"]), "status": str(crow["status"])}
+                return {"command_id": int(command_id), "status": str(crow["status"])}
 
             self._conn.execute(
                 """
@@ -718,7 +724,7 @@ class AgentStore:
                 SET status = ?, result_json = ?, error_message = ?, completed_at = ?
                 WHERE id = ?
                 """,
-                (clean_status, _json_dumps(res_obj, "{}"), err_msg, now, int(command_id)),
+                (clean_status, res_json, err_msg, now, int(command_id)),
             )
             self._conn.commit()
             return {"command_id": int(command_id), "status": clean_status}
@@ -772,7 +778,7 @@ class AgentStore:
         for row in rows:
             item = self._row_to_summary(row, now_dt)
             if needle:
-                hay = f"{item['display_label']} {item['hostname']} {item['ip_address']} {item['room']}".lower()
+                hay = f"{item['display_label']} {item['hostname']} {item['ip_address']} {item['mac_address']} {item['room']}".lower()
                 if needle not in hay:
                     continue
             if critical == "1" and not item["is_critical"]:
@@ -963,6 +969,14 @@ class AgentStore:
                 raise AgentError("command_not_found", "Gagal membaca command yang baru dibuat.", status_code=500)
             return self._row_to_command(row)
 
+    def get_command(self, device_id: int, command_id: int) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM device_commands WHERE device_id = ? AND id = ?",
+                (int(device_id), int(command_id)),
+            ).fetchone()
+            return self._row_to_command(row) if row is not None else None
+
     def list_commands(self, device_id: int, *, limit: int = 30) -> list[dict[str, Any]]:
         lim = max(1, min(int(limit), 100))
         with self._lock:
@@ -970,7 +984,11 @@ class AgentStore:
                 "SELECT * FROM device_commands WHERE device_id = ? ORDER BY id DESC LIMIT ?",
                 (int(device_id), lim),
             ).fetchall()
-            return [self._row_to_command(r) for r in rows]
+        items = [self._row_to_command(r) for r in rows]
+        for item in items:
+            if item["type"] == "capture_desktop" and isinstance(item["result"], dict):
+                item["result"].pop("image_base64", None)
+        return items
 
     def get_enrollment_key(self, env_key: str = "") -> tuple[str, str]:
         """Return (key, source) preferring env var, else auto-generated key stored in SQLite."""

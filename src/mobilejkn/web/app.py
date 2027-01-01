@@ -46,7 +46,9 @@ from mobilejkn.services.sync_engine import MobileJknSyncEngine, SyncEvent
 from mobilejkn.services.task_calculator import _normalize_time_str, indonesian_day_name
 from mobilejkn.auth.store import AuthStore, resolve_auth_db_path
 from mobilejkn.services.agent_store import AgentStore, resolve_agent_db_path
+from mobilejkn.services.ticketing_service import TicketingService
 from mobilejkn.web.agent_routes import agent_router
+from mobilejkn.web.ticketing_routes import ticketing_router
 from mobilejkn.web.auth_routes import (
     audit_event,
     auth_router,
@@ -1221,6 +1223,7 @@ def create_app(
     runner: SyncRunner | None = None,
     auth_store: AuthStore | None = None,
     agent_store: AgentStore | None = None,
+    ticketing_service: TicketingService | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     if not logging.getLogger().handlers:
@@ -1253,6 +1256,22 @@ def create_app(
         )
     )
 
+    def _ticketing_escalate(title: str, message: str) -> None:
+        wa_alert = getattr(sync_runner, "wa_alert", None)
+        if wa_alert is not None and getattr(wa_alert, "is_configured", False):
+            wa_alert.send_alert(title, message)
+
+    resolved_ticketing_service = (
+        ticketing_service
+        if ticketing_service is not None
+        else TicketingService(
+            runtime_config.ticketing,
+            khanza_db=DatabaseManager(runtime_config.database),
+            evolution_config=runtime_config.evolution,
+            on_escalation=_ticketing_escalate,
+        )
+    )
+
     @asynccontextmanager
     async def lifespan(fastapi_app: FastAPI):
         fastapi_app.state.runner = sync_runner
@@ -1260,8 +1279,10 @@ def create_app(
         fastapi_app.state.auth_enabled = bool(runtime_config.auth.enabled)
         fastapi_app.state.agent_store = resolved_agent_store
         fastapi_app.state.agent_config = runtime_config.agent
+        fastapi_app.state.ticketing_service = resolved_ticketing_service
         if start_worker:
             sync_runner.start()
+            resolved_ticketing_service.start_wa_scheduler()
         try:
             yield
         finally:
@@ -1281,6 +1302,8 @@ def create_app(
                 resolved_auth_store.close()
             if agent_store is None:
                 resolved_agent_store.close()
+            if ticketing_service is None:
+                resolved_ticketing_service.close()
 
     fastapi_app = FastAPI(title="Khanza HMS - Service Mobile JKN", version="0.2.0", lifespan=lifespan)
     fastapi_app.state.runner = sync_runner
@@ -1288,9 +1311,11 @@ def create_app(
     fastapi_app.state.auth_enabled = bool(runtime_config.auth.enabled)
     fastapi_app.state.agent_store = resolved_agent_store
     fastapi_app.state.agent_config = runtime_config.agent
+    fastapi_app.state.ticketing_service = resolved_ticketing_service
     install_auth_middleware(fastapi_app)
     fastapi_app.include_router(auth_router)
     fastapi_app.include_router(agent_router)
+    fastapi_app.include_router(ticketing_router)
     fastapi_app.include_router(router)
     fastapi_app.include_router(dbsync_router)
     fastapi_app.include_router(wa_router)
@@ -1300,8 +1325,8 @@ def create_app(
     _spa_index = _STATIC_DIR / "index.html"
     _spa_pages = (
         "beranda", "monitor", "data", "analytics", "bpjs", "aplicares",
-        "satusehat", "mwl", "orthanc", "dbsync", "devices", "uptime",
-        "wareport", "diagnostics",
+        "satusehat", "mwl", "orthanc", "dbsync", "devices", "ticketing",
+        "uptime", "wareport", "diagnostics",
     )
 
     def _serve_spa_index() -> FileResponse:

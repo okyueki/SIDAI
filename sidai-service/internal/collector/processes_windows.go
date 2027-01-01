@@ -141,6 +141,10 @@ func enumerateProcesses() ([]ProcessEntry, error) {
 		exePath, _ := p.Exe()
 		cpu, _ := p.CPUPercent()
 		user, _ := p.Username()
+		var memMB float64
+		if memInfo, err := p.MemoryInfo(); err == nil && memInfo != nil {
+			memMB = roundCPU(float64(memInfo.RSS) / (1024 * 1024))
+		}
 
 		entry := ProcessEntry{
 			PID:        uint32(p.Pid),
@@ -148,6 +152,7 @@ func enumerateProcesses() ([]ProcessEntry, error) {
 			Path:       exePath,
 			User:       usernameBase(user),
 			CPUPercent: roundCPU(cpu),
+			MemoryMB:   memMB,
 		}
 		out = append(out, entry)
 	}

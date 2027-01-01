@@ -18,6 +18,7 @@ func listProcesses() ([]ProcessEntry, error) {
 			Path:       row.Path,
 			User:       row.User,
 			CPUPercent: row.CPUPercent,
+			MemoryMB:   row.MemoryMB,
 		}
 	}
 

@@ -33,17 +33,20 @@ type USBInventory struct {
 	Devices               []USBDevice `json:"devices"`
 }
 
-// SensorReading is one ACPI thermal zone reading (best-effort, Windows-only).
+// SensorReading is one temperature or fan RPM reading (best-effort, Windows-only).
 type SensorReading struct {
 	Name         string  `json:"name"`
-	TemperatureC float64 `json:"temperature_c"`
+	Kind         string  `json:"kind,omitempty"` // temperature | fan
+	TemperatureC float64 `json:"temperature_c,omitempty"`
+	RPM          float64 `json:"rpm,omitempty"`
 }
 
-// Sensors holds best-effort ACPI thermal data. Many OEM boards do not expose
-// MSAcpi_ThermalZoneTemperature via WMI, so Supported=false with empty
-// Readings is common and expected — it is not an agent error.
+// Sensors holds best-effort hardware sensor data. It checks
+// LibreHardwareMonitor / OpenHardwareMonitor WMI namespaces first (accurate
+// CPU temp + Fan RPM), then falls back to MSAcpi_ThermalZoneTemperature.
 type Sensors struct {
 	Supported bool            `json:"supported"`
+	Source    string          `json:"source,omitempty"` // lhm | ohm | acpi
 	Note      string          `json:"note,omitempty"`
 	Readings  []SensorReading `json:"readings"`
 }

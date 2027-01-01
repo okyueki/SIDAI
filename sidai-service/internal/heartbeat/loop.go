@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/portalsifast/rs-agent/internal/api"
@@ -41,6 +42,11 @@ type Loop struct {
 	// Cached self SHA-256 for zero-IO auto-update checks on every heartbeat.
 	selfSHA256      string
 	lastTriedSHA256 string
+
+	// Short burst polling (1s) when live screen viewing is active.
+	burstUntil   time.Time
+	lastSnap     *collector.Snapshot
+	streamActive atomic.Bool
 
 	// Overridable for tests.
 	Collect    func(deviceUUID, agentVersion string) (collector.Snapshot, error)
@@ -115,7 +121,11 @@ func (l *Loop) Run(stop <-chan struct{}) {
 		case <-timer.C:
 			ok := l.tick()
 			if ok {
-				wait = l.Interval
+				if time.Now().Before(l.burstUntil) {
+					wait = time.Second
+				} else {
+					wait = l.Interval
+				}
 			} else {
 				wait = NextBackoff(wait, l.Interval, l.MaxBackoff)
 			}
@@ -131,10 +141,19 @@ func (l *Loop) tick() bool {
 		}
 	}()
 
-	snap, err := l.Collect(l.cfg.UUID, l.version)
-	if err != nil {
-		l.log.Error().Err(err).Str("event", "error").Msg("collect failed")
-		return false
+	var snap collector.Snapshot
+	if l.lastSnap != nil && time.Now().Before(l.burstUntil) {
+		// Skip heavy WMI inventory/sensor scans during 1s burst screen polling.
+		snap = *l.lastSnap
+	} else {
+		var err error
+		snap, err = l.Collect(l.cfg.UUID, l.version)
+		if err != nil {
+			l.log.Error().Err(err).Str("event", "error").Msg("collect failed")
+			return false
+		}
+		cached := snap
+		l.lastSnap = &cached
 	}
 
 	if l.cfg.APIKey == "" {
@@ -190,6 +209,15 @@ func (l *Loop) runPendingCommands(pending []api.PendingCommand) {
 			Type:    item.Type,
 			Payload: payload,
 		}
+		if item.Type == commands.TypeStreamScreen {
+			l.startScreenStream()
+			_ = l.client.ReportCommand(l.cfg.APIKey, item.ID, commands.StatusSucceeded, map[string]any{"streaming": true})
+			l.log.Info().Uint64("command_id", item.ID).Str("event", "screen").Msg("mjpeg stream started")
+			continue
+		}
+		if item.Type == commands.TypeCaptureDesktop {
+			l.burstUntil = time.Now().Add(20 * time.Second)
+		}
 		status, result := l.Commands.Run(cmd)
 		if err := l.client.ReportCommand(l.cfg.APIKey, item.ID, status, result); err != nil {
 			l.log.Error().
@@ -207,6 +235,42 @@ func (l *Loop) runPendingCommands(pending []api.PendingCommand) {
 			Str("event", "command").
 			Msg("command finished")
 	}
+}
+
+type screenFrameUploader interface {
+	UploadScreenFrame(apiKey string, jpegBytes []byte) (stop bool, err error)
+}
+
+func (l *Loop) startScreenStream() {
+	uploader, ok := l.client.(screenFrameUploader)
+	if !ok || !l.streamActive.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer l.streamActive.Store(false)
+		deadline := time.Now().Add(5 * time.Minute)
+		failStreak := 0
+		err := commands.StreamDesktop(func(jpegBytes []byte) (bool, error) {
+			if time.Now().After(deadline) {
+				return true, nil
+			}
+			stop, err := uploader.UploadScreenFrame(l.cfg.APIKey, jpegBytes)
+			if err != nil {
+				failStreak++
+				if failStreak >= 3 {
+					return true, err
+				}
+				return false, nil
+			}
+			failStreak = 0
+			return stop, nil
+		})
+		if err != nil {
+			l.log.Warn().Err(err).Str("event", "screen").Msg("screen stream ended with error")
+		} else {
+			l.log.Info().Str("event", "screen").Msg("screen stream stopped")
+		}
+	}()
 }
 
 type binaryDownloader interface {

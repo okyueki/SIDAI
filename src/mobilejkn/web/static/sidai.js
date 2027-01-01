@@ -10,6 +10,7 @@
     { label: "Modality Worklist", group: "Radiologi & data", action: () => goPage("mwl") },
     { label: "Orthanc & DICOM", group: "Radiologi & data", action: () => goPage("orthanc") },
     { label: "DB Sync & Backup", group: "Radiologi & data", action: () => goPage("dbsync") },
+    { label: "Ticketing", group: "Sistem", action: () => goPage("ticketing") },
     { label: "Uptime & Bot IT", group: "Sistem", action: () => goPage("uptime") },
     { label: "Laporan WA", group: "Sistem", action: () => goPage("wareport") },
     { label: "Diagnostik & Config", group: "Sistem", action: () => goPage("diagnostics") },

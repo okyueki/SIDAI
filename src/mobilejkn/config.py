@@ -214,6 +214,34 @@ class AuthConfig:
 
 
 @dataclass
+class TicketingConfig:
+    """Optional read-only 2nd MySQL connection for Portal Sifast Ticketing reports."""
+
+    enabled: bool = False
+    host: str = "localhost"
+    port: int = 3306
+    database: str = "portal_sifast"
+    user: str = "readonly_user"
+    password: str = ""
+    connect_timeout: int = 10
+    include_internal_comments: bool = True
+    wa_instance_name: str = "cobawa"
+    wa_group_jid: str = ""
+    wa_send_enabled: bool = False
+    wa_send_time: str = "17:00"
+
+    def to_db_config(self) -> DatabaseConfig:
+        return DatabaseConfig(
+            host=self.host,
+            port=self.port,
+            database=self.database,
+            user=self.user,
+            password=self.password,
+            connect_timeout=self.connect_timeout,
+        )
+
+
+@dataclass
 class AgentConfig:
     """Go Windows endpoint agent (sidai-service / rs-agent) receiver settings."""
 
@@ -241,6 +269,7 @@ class AppConfig:
     orthanc: OrthancConfig = field(default_factory=OrthancConfig)
     mwl: MwlConfig = field(default_factory=MwlConfig)
     db_sync: DbSyncConfig = field(default_factory=DbSyncConfig)
+    ticketing: TicketingConfig = field(default_factory=TicketingConfig)
     evolution: EvolutionConfig = field(default_factory=EvolutionConfig)
     telegram: TelegramConfig = field(default_factory=TelegramConfig)
     uptime: UptimeConfig = field(default_factory=UptimeConfig)
@@ -326,6 +355,8 @@ def validate_config(config: AppConfig) -> AppConfig:
         ("mwl.interval_minutes", config.mwl.interval_minutes, 1, None),
         ("mwl.lookback_days", config.mwl.lookback_days, 0, None),
         ("db_sync.backup_timeout_seconds", config.db_sync.backup_timeout_seconds, 1, None),
+        ("ticketing.port", config.ticketing.port, 1, 65535),
+        ("ticketing.connect_timeout", config.ticketing.connect_timeout, 1, None),
         ("evolution.timeout_seconds", config.evolution.timeout_seconds, 1, None),
         ("telegram.timeout_seconds", config.telegram.timeout_seconds, 1, None),
         ("uptime.default_interval_seconds", config.uptime.default_interval_seconds, 10, None),
@@ -407,6 +438,7 @@ def load_config(path: Path) -> AppConfig:
         orthanc=_build_section(OrthancConfig, raw_data, "orthanc"),
         mwl=_build_section(MwlConfig, raw_data, "mwl"),
         db_sync=_build_section(DbSyncConfig, raw_data, "db_sync"),
+        ticketing=_build_section(TicketingConfig, raw_data, "ticketing"),
         evolution=_build_section(EvolutionConfig, raw_data, "evolution"),
         telegram=tg_cfg,
         uptime=_build_section(UptimeConfig, raw_data, "uptime"),
@@ -431,6 +463,7 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
     orthanc = OrthancConfig(**asdict(config.orthanc))
     mwl = MwlConfig(**asdict(config.mwl))
     db_sync = DbSyncConfig(**asdict(config.db_sync))
+    ticketing = TicketingConfig(**asdict(config.ticketing))
     evolution = EvolutionConfig(**asdict(config.evolution))
     telegram = TelegramConfig(**asdict(config.telegram))
     uptime = UptimeConfig(**asdict(config.uptime))
@@ -501,6 +534,18 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
         ("MJKN_DB_SYNC_SAFE_MODE", db_sync, "safe_mode", bool),
         ("MJKN_DB_SYNC_ALLOWED_DB_HOSTS", db_sync, "allowed_db_hosts", str),
         ("MJKN_DB_SYNC_BACKUP_TIMEOUT_SECONDS", db_sync, "backup_timeout_seconds", int),
+        ("SIDAI_TICKETING_ENABLED", ticketing, "enabled", bool),
+        ("SIDAI_TICKETING_HOST", ticketing, "host", str),
+        ("SIDAI_TICKETING_PORT", ticketing, "port", int),
+        ("SIDAI_TICKETING_DB_NAME", ticketing, "database", str),
+        ("SIDAI_TICKETING_USER", ticketing, "user", str),
+        ("SIDAI_TICKETING_PASSWORD", ticketing, "password", str),
+        ("SIDAI_TICKETING_CONNECT_TIMEOUT", ticketing, "connect_timeout", int),
+        ("SIDAI_TICKETING_INCLUDE_INTERNAL", ticketing, "include_internal_comments", bool),
+        ("SIDAI_TICKETING_WA_INSTANCE", ticketing, "wa_instance_name", str),
+        ("SIDAI_TICKETING_WA_GROUP_JID", ticketing, "wa_group_jid", str),
+        ("SIDAI_TICKETING_WA_SEND_ENABLED", ticketing, "wa_send_enabled", bool),
+        ("SIDAI_TICKETING_WA_SEND_TIME", ticketing, "wa_send_time", str),
         ("MJKN_EVOLUTION_ENABLED", evolution, "enabled", bool),
         ("MJKN_EVOLUTION_BASE_URL", evolution, "base_url", str),
         ("MJKN_EVOLUTION_API_KEY", evolution, "api_key", str),
@@ -577,6 +622,7 @@ def apply_env_overrides(config: AppConfig) -> AppConfig:
             orthanc=orthanc,
             mwl=mwl,
             db_sync=db_sync,
+            ticketing=ticketing,
             evolution=evolution,
             telegram=telegram,
             uptime=uptime,
@@ -631,6 +677,7 @@ _NON_SECRET_SERVICE_FIELDS: dict[str, tuple[str, ...]] = {
         "lookback_days",
     ),
     "db_sync": ("backup_timeout_seconds",),
+    "ticketing": ("connect_timeout", "include_internal_comments", "wa_group_jid", "wa_send_enabled", "wa_send_time"),
     "evolution": (
         "enabled",
         "instance_name",
@@ -833,6 +880,20 @@ def sanitize_config_for_display(config: AppConfig) -> dict[str, Any]:
         },
         "mwl": asdict(config.mwl),
         "db_sync": asdict(config.db_sync),
+        "ticketing": {
+            "enabled": config.ticketing.enabled,
+            "host": config.ticketing.host,
+            "port": config.ticketing.port,
+            "database": config.ticketing.database,
+            "user": config.ticketing.user,
+            "has_password": bool(config.ticketing.password),
+            "connect_timeout": config.ticketing.connect_timeout,
+            "include_internal_comments": config.ticketing.include_internal_comments,
+            "wa_instance_name": config.ticketing.wa_instance_name,
+            "wa_group_jid": config.ticketing.wa_group_jid,
+            "wa_send_enabled": config.ticketing.wa_send_enabled,
+            "wa_send_time": config.ticketing.wa_send_time,
+        },
         "evolution": {
             "enabled": config.evolution.enabled,
             "base_url": config.evolution.base_url,

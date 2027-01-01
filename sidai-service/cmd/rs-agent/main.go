@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/kardianos/service"
+	"github.com/portalsifast/rs-agent/internal/commands"
 	"github.com/portalsifast/rs-agent/internal/serviceapp"
 )
 
@@ -16,7 +17,24 @@ var version = "0.5.0-dev"
 func main() {
 	configPath := flag.String("config", "configs/config.json", "path to config.json")
 	serviceAction := flag.String("service", "", "service control: install|start|stop|restart|status|uninstall")
+	captureOut := flag.String("capture", "", "internal: capture primary screen JPEG to path and exit")
+	captureStream := flag.Bool("capture-stream", false, "internal: stream length-prefixed JPEG frames to stdout")
 	flag.Parse()
+
+	if *captureStream {
+		if err := commands.CaptureStreamToStdout(); err != nil {
+			fmt.Fprintf(os.Stderr, "capture-stream: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if path := strings.TrimSpace(*captureOut); path != "" {
+		if err := commands.CaptureScreenToFile(path); err != nil {
+			fmt.Fprintf(os.Stderr, "capture: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	action := strings.TrimSpace(strings.ToLower(*serviceAction))
 	if action != "" {

@@ -10,6 +10,8 @@ const (
 	TypeListProcesses  = "list_processes"
 	TypeKillPID        = "kill_pid"
 	TypeCaptureDesktop = "capture_desktop"
+	TypeStreamScreen   = "stream_screen"
+	TypeRestartPC      = "restart_pc"
 	StatusSucceeded    = "succeeded"
 	StatusFailed       = "failed"
 )
@@ -34,6 +36,7 @@ type Runner struct {
 	LookupExe      func(pid uint32) (string, error)
 	KillPID        func(pid uint32) (exe string, err error)
 	CaptureDesktop func() (DesktopCapture, error)
+	RestartPC      func() error
 }
 
 type ProcessEntry struct {
@@ -42,6 +45,7 @@ type ProcessEntry struct {
 	Path       string  `json:"path,omitempty"`
 	User       string  `json:"user,omitempty"`
 	CPUPercent float64 `json:"cpu_percent,omitempty"`
+	MemoryMB   float64 `json:"memory_mb,omitempty"`
 }
 
 func NewRunner() *Runner {
@@ -51,6 +55,7 @@ func NewRunner() *Runner {
 		LookupExe:      processImageName,
 		KillPID:        killPID,
 		CaptureDesktop: captureDesktop,
+		RestartPC:      restartPC,
 	}
 }
 
@@ -64,6 +69,8 @@ func (r *Runner) Run(cmd Command) (status string, result map[string]any) {
 		return r.runKillPID(cmd.Payload)
 	case TypeCaptureDesktop:
 		return r.runCaptureDesktop()
+	case TypeRestartPC:
+		return r.runRestartPC()
 	default:
 		return StatusFailed, map[string]any{"error": fmt.Sprintf("unknown command %s", cmd.Type)}
 	}
@@ -158,4 +165,14 @@ func (r *Runner) runCaptureDesktop() (string, map[string]any) {
 		return StatusFailed, map[string]any{"error": err.Error()}
 	}
 	return StatusSucceeded, desktopCaptureResult(cap)
+}
+
+func (r *Runner) runRestartPC() (string, map[string]any) {
+	if r.RestartPC == nil {
+		return StatusFailed, map[string]any{"error": "restart_pc unavailable"}
+	}
+	if err := r.RestartPC(); err != nil {
+		return StatusFailed, map[string]any{"error": err.Error()}
+	}
+	return StatusSucceeded, map[string]any{"message": "restart dijadwalkan dalam 10 detik"}
 }

@@ -230,6 +230,28 @@ func (c *Client) DownloadBinary(apiKey, downloadURL, destPath string) error {
 	return nil
 }
 
+func (c *Client) UploadScreenFrame(apiKey string, jpegBytes []byte) (stop bool, err error) {
+	var body struct {
+		Success bool `json:"success"`
+		Data    struct {
+			Stop bool `json:"stop"`
+		} `json:"data"`
+	}
+	resp, err := c.http.R().
+		SetHeader("Authorization", "Bearer "+apiKey).
+		SetHeader("Content-Type", "image/jpeg").
+		SetBody(jpegBytes).
+		SetResult(&body).
+		Post(c.server + "/api/agent/screen/frame")
+	if err != nil {
+		return true, err
+	}
+	if resp.IsError() || !body.Success {
+		return true, fmt.Errorf("upload frame failed (status %d)", resp.StatusCode())
+	}
+	return body.Data.Stop, nil
+}
+
 func (c *Client) ReportCommand(apiKey string, commandID uint64, status string, result map[string]any) error {
 	if result == nil {
 		result = map[string]any{}
@@ -277,16 +299,28 @@ func criticalSoftwarePayload(snap collector.Snapshot) []map[string]any {
 func sensorsPayload(snap collector.Snapshot) map[string]any {
 	readings := make([]map[string]any, 0, len(snap.Sensors.Readings))
 	for _, r := range snap.Sensors.Readings {
-		readings = append(readings, map[string]any{
-			"name":          r.Name,
-			"temperature_c": r.TemperatureC,
-		})
+		item := map[string]any{
+			"name": r.Name,
+		}
+		if r.Kind != "" {
+			item["kind"] = r.Kind
+		}
+		if r.Kind == "fan" {
+			item["rpm"] = r.RPM
+		} else {
+			item["temperature_c"] = r.TemperatureC
+		}
+		readings = append(readings, item)
 	}
-	return map[string]any{
+	out := map[string]any{
 		"supported": snap.Sensors.Supported,
 		"note":      snap.Sensors.Note,
 		"readings":  readings,
 	}
+	if snap.Sensors.Source != "" {
+		out["source"] = snap.Sensors.Source
+	}
+	return out
 }
 
 func suspiciousProcessesPayload(snap collector.Snapshot) []map[string]any {
